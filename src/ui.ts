@@ -5,20 +5,31 @@ import { MISSIONS } from './missions';
 import { COUNTRIES, type Country, type Continent } from './countries';
 import { CONTINENTS, progress, WorldMap } from './worldmap';
 import { CONTINENT_BONUS, MAX_LEVEL, save, STATS, W, WEAPONS, type Stat, type WeaponId } from './weapons';
-import { clamp, euro } from './util';
+import { clamp, euro, type V3 } from './util';
 import { sfx } from './audio';
 import { TouchControls } from './touch';
+import { Car } from './car';
+import { portrait, whoIs } from './scene';
+import { route } from './roads';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector(s) as T;
 const KEYS: [string, string][] = [
   ['W A S D', 'Muoviti'], ['Mouse', 'Guarda e mira'], ['Click sinistro', 'Spara'], ['Click destro', 'Mira di precisione'],
   ['Shift', 'Corri'], ['Spazio', 'Salta'], ['C', 'Accovacciati dietro le coperture'], ['R', 'Ricarica'],
-  ['F', 'Torcia tattica'], ['1 – 6 / rotella', 'Cambia arma'], ['G', 'Sali o scendi dall\'elicottero'], ['B', 'Armeria'],
+  ['F', 'Torcia tattica'], ['1 – 6 / rotella', 'Cambia arma'], ['E', 'Sali in auto o rubala'], ['G', 'Sali o scendi dall\'elicottero'], ['B', 'Armeria'],
   ['M', 'Mappa mondo'], ['Esc', 'Pausa'],
 ];
 const KEYS_H: [string, string][] = [
   ['W A S D', 'Avanti, indietro, laterale'], ['E / Q', 'Sali / scendi di quota'], ['Mouse', 'Direzione e mira'],
   ['Click sinistro', 'Mitragliatrice'], ['Click destro', 'Razzi'], ['Shift', 'Spinta extra'],
+];
+const KEYS_C: [string, string][] = [
+  ['W / S', 'Gas / freno e retromarcia'], ['A D', 'Sterzo'], ['Spazio', 'Freno a mano: derapa'], ['Mouse', 'Guarda e mira dal finestrino'],
+  ['Click sinistro', 'Spara dal finestrino'], ['H', 'Clacson'], ['F', 'Fari'], ['E', 'Scendi'],
+];
+const KEYS_CT: [string, string][] = [
+  ['Joystick', 'Su: gas. Lati: sterzo. Giù: freno e retromarcia'], ['Freno', 'Rallenta, poi va in retromarcia'], ['Derapa', 'Freno a mano per le curve strette'], ['Spara', 'Spara dal finestrino: aggancia il nemico vicino al mirino'],
+  ['Trascina a destra', 'Guardati attorno: poi la visuale torna dietro l\'auto'], ['Pulsante giallo', 'Sali, ruba o scendi'],
 ];
 const KEYS_T: [string, string][] = [
   ['Joystick', 'Muoviti: spingilo fino al bordo per correre'], ['Trascina a destra', 'Guarda e mira'], ['Spara', 'Tieni premuto; trascina per correggere la mira'],
@@ -51,6 +62,8 @@ export class UI {
   private menuPage: () => void = () => this.menu();
   private busy = false;
   private pad: TouchControls;
+  private way: V3[] = [];
+  private wayT = 0;
 
   constructor(private g: Game) {
     this.root.innerHTML = `
@@ -68,9 +81,14 @@ export class UI {
         <div id="say"></div><div id="toast"></div>
         <div id="banner"></div><div id="title"></div>
         <div id="heli" hidden></div>
+        <div id="wp" hidden><i></i><span></span></div>
+        <div id="use" class="donly" hidden></div>
         <div id="relock" hidden>Clicca per riprendere il controllo del mouse</div>
       </div>
       <div id="cine" data-act="avanti" hidden><div class="bar"></div><div class="card"></div><div class="bar"><span class="donly">Spazio o click: avanti</span><span class="donly">Esc: salta la scena</span><button class="tonly" data-act="salta">Salta la scena</button><button class="tonly go" data-act="avanti">Avanti</button></div></div>
+      <div id="talk" data-act="avanti" hidden><div class="bar"></div>
+        <div class="box"><img id="tface" alt=""><div><b id="tname"></b><p id="ttext"></p></div></div>
+        <div class="bar"><span class="donly">Click o Spazio: avanti · Esc: salta</span><button class="tonly" data-act="salta">Salta</button><i id="tdots"></i><button class="tonly go" data-act="avanti">Avanti</button></div></div>
       <div id="screen"></div>
       <div id="load" hidden><b>LEONESE 2027</b><span>Caricamento…</span></div>`;
     this.screen = $('#screen');
@@ -117,6 +135,7 @@ export class UI {
       case 'missione': g.start({ type: 'mission', n: +v }); break;
       case 'aperto': g.start({ type: 'open' }); break;
       case 'esci': this.overlay = ''; g.toMenu(); break;
+      case 'abbandona': this.g.quit = true; this.close(); break;
       case 'riprendi': this.close(); break;
       case 'riprova': this.overlay = ''; g.restart(); break;
       case 'daccapo': this.overlay = ''; g.checkpoint = 0; g.restart(); break;
@@ -125,9 +144,11 @@ export class UI {
       case 'chiudi': this.close(); break;
       case 'suono': sfx.setOn(!save.d.sound); this.refreshOpts(); break;
       case 'qualita':
-        save.d.quality = save.d.quality === 'alta' ? 'bassa' : 'alta';
+        save.d.quality = save.d.quality === 'bassa' ? 'media' : save.d.quality === 'media' ? 'alta' : 'bassa';
         save.write();
         g.stage.quality(save.d.quality);
+        // le texture di dettaglio nascono con la città
+        if (g.mode === 'menu') g.toMenu();
         this.refreshOpts();
         break;
       case 'compra': if (save.buy(v as WeaponId)) { sfx.fanfare(); g.player.equip(v as WeaponId); } else sfx.deny(); this.armory(); break;
@@ -199,12 +220,12 @@ export class UI {
     this.menuPage = () => this.missions();
     this.set(`<div class="page"><header><h2>Selezione Missione</h2><button data-act="menu">Indietro</button></header>
       <ol class="mis">${MISSIONS.map((m, i) => `<li><button data-act="missione" data-v="${i}"><i>${i + 1}</i><span><b>${m.title}</b>${m.short}</span><em>${save.d.done.includes(i) ? 'Completata' : euro(m.reward)}</em></button></li>`).join('')}
-      <li><button data-act="aperto"><i>∞</i><span><b>Mondo Aperto</b>Esplora Leonese a piedi o in elicottero, tra pattuglie e operazioni.</span><em>${save.d.open ? 'Sbloccato' : 'Accesso di prova'}</em></button></li></ol></div>`, 'menu');
+      <li><button data-act="aperto"><i>∞</i><span><b>Mondo Aperto</b>Ruba auto, corri, scorta, consegna: tante attività per guadagnare in giro per Leonese.</span><em>${save.d.open ? 'Sbloccato' : 'Accesso di prova'}</em></button></li></ol></div>`, 'menu');
   }
   private guide() {
     this.set(`<div class="page"><header><h2>Guida Comandi</h2><button data-act="menu">Indietro</button></header>
-      <div class="cols"><section><h3>A piedi</h3>${keysHtml(this.g.input.touch ? KEYS_T : KEYS)}</section><section><h3>In elicottero</h3>${keysHtml(this.g.input.touch ? KEYS_HT : KEYS_H)}
-      <h3>Consigli</h3><p>La salute si ricarica se resti al riparo per qualche secondo. I colpi alla testa fanno più danni. Vicino a una piscina, guarda sempre l'acqua.</p></section></div></div>`, 'menu');
+      <div class="cols"><section><h3>A piedi</h3>${keysHtml(this.g.input.touch ? KEYS_T : KEYS)}</section><section><h3>In auto</h3>${keysHtml(this.g.input.touch ? KEYS_CT : KEYS_C)}<h3>In elicottero</h3>${keysHtml(this.g.input.touch ? KEYS_HT : KEYS_H)}
+      <h3>Consigli</h3><p>La salute si ricarica se resti al riparo per qualche secondo. I colpi alla testa fanno più danni. I soldati vicini salgono in auto con te e sparano dai finestrini. Mara compra le auto rubate: più sono intere, più paga.</p></section></div></div>`, 'menu');
   }
 
   // ---------- sovrapposizioni ----------
@@ -224,14 +245,44 @@ export class UI {
     this.open('pausa');
     const s = this.g.session;
     const t = s?.type === 'mission' ? MISSIONS[s.n].title : s?.type === 'conquest' ? s.c.name : 'Leonese, mondo aperto';
-    this.set(`<div class="dialog wide"><h2>Pausa</h2><p>${t}</p>
-      <div class="row"><button class="go" data-act="riprendi">Riprendi</button>${s?.type === 'open' ? '' : '<button data-act="riprova">Riparti dal checkpoint</button>'}<button data-act="armeria">Armeria</button><button data-act="mappa">Mappa Mondo</button><button data-act="esci">Menu principale</button></div>
-      ${this.opts()}${keysHtml(this.g.input.touch ? (this.g.player.vehicle ? KEYS_HT : KEYS_T) : this.g.player.vehicle ? KEYS_H : KEYS)}</div>`, 'modal');
+    const city = this.g.map.kind === 'citta' && s?.type !== 'conquest';
+    this.set(`<div class="dialog wide"><h2>Pausa</h2><p>${t}${s?.type === 'mission' ? `: ${$('#goal').textContent}` : ''}</p>
+      <div class="row"><button class="go" data-act="riprendi">Riprendi</button>${s?.type === 'open' ? '' : '<button data-act="riprova">Riparti dal checkpoint</button>'}${this.g.busy ? '<button data-act="abbandona">Abbandona attività</button>' : ''}<button data-act="armeria">Armeria</button><button data-act="mappa">Mappa Mondo</button><button data-act="esci">Menu principale</button></div>
+      ${city ? '<canvas id="city" width="720" height="720"></canvas><ul id="legend"></ul>' : ''}
+      ${this.opts()}${keysHtml(this.g.input.touch ? (this.g.player.vehicle ? KEYS_HT : this.g.player.car ? KEYS_CT : KEYS_T) : this.g.player.vehicle ? KEYS_H : this.g.player.car ? KEYS_C : KEYS)}</div>`, 'modal');
+    if (city) this.cityMap();
   }
-  defeat() {
+  /** Mappa di Leonese con luoghi, obiettivo e percorso. */
+  private cityMap() {
+    const g = this.g, x = $<HTMLCanvasElement>('#city').getContext('2d')!, S = 720, k = S / 260, m = g.map.mini;
+    const at = (p: { x: number; z: number }): [number, number] => [S / 2 + p.x * k, S / 2 + p.z * k];
+    x.drawImage(m, 0, 0, S, S);
+    if (g.objective) {
+      x.strokeStyle = '#ffc93c';
+      x.lineWidth = 7;
+      x.lineJoin = 'round';
+      x.beginPath();
+      for (const p of route(g.player.pos, g.objective)) x.lineTo(...at(p));
+      x.stroke();
+    }
+    const dot = (p: { x: number; z: number }, c: string, l: string, r = 17) => {
+      const [a, b] = at(p);
+      x.beginPath(); x.arc(a, b, r, 0, 7); x.fillStyle = c; x.fill(); x.lineWidth = 3; x.strokeStyle = '#000'; x.stroke();
+      x.fillStyle = '#0d0e0f'; x.font = '800 21px Arial'; x.textAlign = 'center'; x.fillText(l, a, b + 7.5);
+    };
+    for (const p of g.places) dot(p.pos, p.color, p.icon);
+    if (g.heli?.m.root.visible) dot(g.heli.pos, '#7ddc8a', 'H');
+    if (g.objective) dot(g.objective, '#ffc93c', '!');
+    const [a, b] = at(g.player.pos);
+    x.save(); x.translate(a, b); x.rotate(Math.PI - g.player.yaw);
+    x.beginPath(); x.moveTo(0, -19); x.lineTo(13, 14); x.lineTo(0, 7); x.lineTo(-13, 14); x.closePath();
+    x.fillStyle = '#fff'; x.fill(); x.lineWidth = 3; x.strokeStyle = '#000'; x.stroke(); x.restore();
+    $('#legend').innerHTML = [...g.places.map((p) => `<li><i style="background:${p.color}">${p.icon}</i>${p.name}</li>`), g.objective ? '<li><i style="background:#ffc93c">!</i>Obiettivo</li>' : ''].join('');
+  }
+  defeat(why = '') {
     this.overlay = 'fine';
     const s = this.g.session!;
-    this.set(`<div class="dialog end bad"><h2>Abbattuto</h2><p>${s.type === 'open' ? 'La banda ti ha riportato in piazza.' : 'Leonardo si rialza sempre. Riparti dall\'ultimo checkpoint.'}</p>
+    this.set(`<div class="dialog end bad"><h2>${why ? 'Missione fallita' : 'Abbattuto'}</h2><p>${why ? why + '. Riparti dall\'ultimo checkpoint.' : s.type === 'open' ? 'La banda ti ha riportato in piazza.' : 'Leonardo si rialza sempre. Riparti dall\'ultimo checkpoint.'}</p>
       <p class="sum">Guadagno conservato: <b>${euro(this.g.earned)}</b></p>
       <div class="row"><button class="go" data-act="riprova">Riprova</button>${this.g.checkpoint ? '<button data-act="daccapo">Dall\'inizio</button>' : ''}<button data-act="armeria">Armeria</button><button data-act="esci">Menu principale</button></div></div>`, 'modal');
   }
@@ -372,6 +423,24 @@ export class UI {
   }
 
   // ---------- HUD ----------
+  talking(on: boolean) {
+    $('#talk').hidden = !on;
+    this.hudEl.classList.toggle('away', on);
+  }
+  talk(name: string, face: string, color: string, text: string, i: number, n: number) {
+    $<HTMLImageElement>('#tface').src = face;
+    $('#tname').textContent = name;
+    $('#tname').style.color = color;
+    // il testo intero occupa subito il suo spazio: la riga non salta mentre si scrive
+    $('#ttext').innerHTML = '<span></span><s></s>';
+    $('#ttext s').textContent = text;
+    $('#tdots').textContent = `${i + 1} / ${n}`;
+  }
+  talkText(n: number) {
+    const a = $('#ttext span'), b = $('#ttext s'), t = a.textContent! + b.textContent!;
+    a.textContent = t.slice(0, n);
+    b.textContent = t.slice(n);
+  }
   hud(on: boolean) {
     this.hudEl.hidden = !on;
     this.moneyShown = save.d.money;
@@ -395,7 +464,8 @@ export class UI {
     this.put('place', t);
   }
   say(who: string, t: string, dur = 4) {
-    $('#say').innerHTML = `<b>${who}</b>${t}`;
+    const w = whoIs(who);
+    $('#say').innerHTML = `${w ? `<img src="${portrait(this.g, w)}" alt="">` : ''}<span><b>${who}</b>${t}</span>`;
     $('#say').className = 'on';
     this.sayT = dur;
   }
@@ -450,7 +520,7 @@ export class UI {
   frame(dt: number) {
     const g = this.g, i = g.input;
     const typing = document.activeElement instanceof HTMLInputElement;
-    if (g.mode !== 'intro' && !this.busy && $('#load').hidden) {
+    if (g.mode !== 'intro' && !g.scene && !this.busy && $('#load').hidden) {
       if (i.hit('Escape')) {
         if (this.overlay === 'armeria' || this.overlay === 'mappa' || this.overlay === 'pausa') this.close();
         else if (g.mode === 'play' && !this.overlay) this.pause();
@@ -461,7 +531,7 @@ export class UI {
     }
     this.pad.update();
     if (this.hudEl.hidden) return;
-    const pl = g.player, v = pl.vehicle;
+    const pl = g.player, v = pl.vehicle, c = pl.car;
     this.moneyShown += (save.d.money - this.moneyShown) * Math.min(1, dt * 8);
     this.put('money', euro(this.moneyShown));
     if (v) {
@@ -472,7 +542,12 @@ export class UI {
       this.put('ammo', pl.reloadT > 0 ? 'Ricarica…' : `${pl.mag} / ${save.mag(pl.weapon)}`);
     }
     const he = $('#heli');
-    he.hidden = !v;
+    he.hidden = !v && !c;
+    if (c) he.innerHTML = `<span>${c.name}</span><span><b>${Math.round(Math.abs(c.speed) * 3.6 * 1.25)} km/h</b></span><span>Carrozzeria <b>${Math.round((c.hp / c.maxHp) * 100)}%</b></span>`;
+    const near = !v && !c && g.mode === 'play' ? (pl.canBoard ? 'Sali sull\'elicottero' : pl.nearCar ? (pl.nearCar.driver === 'ia' ? 'Ruba l\'auto' : 'Sali in auto') : '') : '';
+    $('#use').hidden = !near;
+    if (near) $('#use').innerHTML = `<kbd>${pl.canBoard ? 'G' : 'E'}</kbd> ${near}`;
+    this.waypoint();
     if (v) he.innerHTML = `<span>Quota <b>${Math.max(0, Math.round(v.altitude))} m</b></span><span>Velocità <b>${Math.round(Math.hypot(v.vel.x, v.vel.z) * 3.6)} km/h</b></span><span>Integrità <b>${Math.round((v.hp / v.maxHp) * 100)}%</b></span>`;
     if (this.bossA) $('#boss em').style.width = `${(this.bossA.hp / this.bossA.maxHp) * 100}%`;
     $('#boss').classList.toggle('shield', !!this.bossA?.invulnerable);
@@ -485,12 +560,28 @@ export class UI {
     if ((this.toastT -= dt) <= 0) $('#toast').className = '';
     if ((this.bannerT -= dt) <= 0) $('#banner').className = '';
     if ((this.titleT -= dt) <= 0) $('#title').className = '';
-    $('#relock').hidden = i.locked || i.touch || g.paused || g.mode !== 'play';
+    $('#relock').hidden = i.locked || i.touch || g.paused || !!g.scene || g.mode !== 'play';
     this.drawRadar();
+  }
+  /** Rombo sull'obiettivo, agganciato ai bordi quando è fuori campo. */
+  private waypoint() {
+    const g = this.g, e = $('#wp'), o = g.objective;
+    e.hidden = !o || g.mode !== 'play' || g.paused;
+    if (!o || e.hidden) return;
+    const cam = g.stage.cam, p = o.clone().setY(o.y + 2.4), d = Math.hypot(o.x - g.player.pos.x, o.z - g.player.pos.z);
+    p.applyMatrix4(cam.matrixWorldInverse);
+    const back = p.z > -0.1;
+    p.applyMatrix4(cam.projectionMatrix);
+    let x = back ? -p.x : p.x, y = back ? -1 : p.y;
+    const mx = 0.86, my = 0.62, k = Math.max(Math.abs(x) / mx, Math.abs(y) / my);
+    if (back || k > 1) { x = back ? Math.sign(x || 1) * mx : clamp(x, -mx, mx); y = clamp(y, -my * 0.4, my); }
+    e.style.transform = `translate(${((x + 1) / 2) * innerWidth}px, ${((1 - y) / 2) * innerHeight}px)`;
+    e.style.opacity = d < 5 ? '0' : '1';
+    $('span', e).textContent = `${Math.round(d)} m`;
   }
   private drawRadar() {
     const g = this.g, x = this.radar, m = g.map, pl = g.player, C = 210, R = 178;
-    const k = (pl.vehicle ? 1.5 : 3.1) * (m.kind === 'piscina' ? 1.2 : 1);
+    const k = (pl.vehicle ? 1.5 : pl.car ? 2.1 : 3.1) * (m.kind === 'piscina' ? 1.2 : 1);
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.clearRect(0, 0, 420, 420);
     x.save();
@@ -505,6 +596,16 @@ export class UI {
     x.translate(-pl.pos.x, -pl.pos.z);
     const s = m.mini.width / m.miniScale;
     x.drawImage(m.mini, -s / 2, -s / 2, s, s);
+    // percorso stradale fino all'obiettivo
+    if (g.objective && m.kind === 'citta' && !pl.vehicle && Math.hypot(g.objective.x - pl.pos.x, g.objective.z - pl.pos.z) > 22) {
+      if (g.time > this.wayT || g.time < this.wayT - 2) { this.wayT = g.time + 0.4; this.way = route(pl.pos, g.objective); }
+      x.strokeStyle = '#ffc93c';
+      x.lineWidth = 9 / k;
+      x.lineJoin = x.lineCap = 'round';
+      x.beginPath();
+      for (const p of this.way) x.lineTo(p.x, p.z);
+      x.stroke();
+    }
     x.restore();
     const a = pl.yaw - Math.PI, ca = Math.cos(a), sa = Math.sin(a);
     const put = (wx: number, wz: number, clampR: boolean): [number, number, boolean] => {
@@ -516,10 +617,23 @@ export class UI {
     };
     const dot = (p: [number, number, boolean], r: number, c: string) => { x.beginPath(); x.arc(p[0], p[1], r, 0, 7); x.fillStyle = c; x.fill(); x.lineWidth = 3; x.strokeStyle = 'rgba(0,0,0,.75)'; x.stroke(); };
     for (const e of g.actors) {
-      if (e.dead || !e.blip) continue;
+      if (e instanceof Car) {
+        if (e.dead || (!e.marked && e.team !== 'e') || e === pl.car) continue;
+        dot(put(e.pos.x, e.pos.z, true), 10, e.team === 'e' ? '#e0402c' : '#58c4e8');
+        continue;
+      }
+      if (e.dead || !e.blip || e.hidden) continue;
       const p = put(e.pos.x, e.pos.z, e.boss || e instanceof Struct);
       if (p[2] && !e.boss && !(e instanceof Struct)) continue;
       dot(p, e.boss ? 12 : e instanceof Struct ? 10 : 7, e.team === 'a' ? '#58a7e8' : e instanceof Soldier && !e.alert ? '#e88b3a' : '#e0402c');
+    }
+    for (const q of g.places) {
+      const p = put(q.pos.x, q.pos.z, true);
+      dot(p, p[2] ? 11 : 15, q.color);
+      x.fillStyle = '#0d0e0f';
+      x.font = `800 ${p[2] ? 15 : 20}px Arial`;
+      x.textAlign = 'center';
+      x.fillText(q.icon, p[0], p[1] + (p[2] ? 5.5 : 7));
     }
     if (g.heli && !pl.vehicle && g.heli.m.root.visible) {
       const p = put(g.heli.pos.x, g.heli.pos.z, true);

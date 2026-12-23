@@ -1,5 +1,7 @@
 export interface Box {
   x0: number; x1: number; y0: number; y1: number; z0: number; z1: number;
+  /** Auto parcheggiata: per gli altri veicoli conta l'urto dinamico, non questo ingombro. */
+  car?: boolean;
 }
 
 /** Collisioni con parallelepipedi allineati agli assi + griglia di navigazione. */
@@ -16,9 +18,10 @@ export class Colliders {
     if (i >= 0) this.boxes.splice(i, 1);
   }
   /** Spinge fuori un cilindro (r,h) con base in p. Ritorna true se ha toccato. */
-  resolve(p: { x: number; y: number; z: number }, r: number, h: number, step = 0.4) {
+  resolve(p: { x: number; y: number; z: number }, r: number, h: number, step = 0.4, noCars = false) {
     let hit = false;
     for (const b of this.boxes) {
+      if (p.x + r <= b.x0 || p.x - r >= b.x1 || p.z + r <= b.z0 || p.z - r >= b.z1 || (noCars && b.car)) continue;
       if (p.y + step >= b.y1 || p.y + h <= b.y0) continue;
       const cx = Math.max(b.x0, Math.min(b.x1, p.x)), cz = Math.max(b.z0, Math.min(b.z1, p.z));
       const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
@@ -45,10 +48,12 @@ export class Colliders {
       if (x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r && b.y1 <= y + 0.45 && b.y1 > t) t = b.y1;
     return t;
   }
-  ray(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number) {
+  ray(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, camera = false) {
     let best = max;
     const ix = 1 / (dx || 1e-9), iy = 1 / (dy || 1e-9), iz = 1 / (dz || 1e-9);
     for (const b of this.boxes) {
+      // pali e auto non devono far sobbalzare la telecamera
+      if (camera && (b.car || (b.x1 - b.x0 < 0.6 && b.z1 - b.z0 < 0.6))) continue;
       let a = (b.x0 - ox) * ix, c = (b.x1 - ox) * ix;
       let t0 = Math.min(a, c), t1 = Math.max(a, c);
       a = (b.y0 - oy) * iy; c = (b.y1 - oy) * iy;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Sculpt, cached } from './util';
+import { cached } from './util';
 import type { WeaponId } from './weapons';
 
 /** Carrozzeria estrusa dal profilo laterale: niente scatole. Lunghezza lungo Z. */
@@ -9,37 +9,6 @@ function profile(pts: [number, number][], width: number, bevel = 0.09) {
   g.translate(0, 0, -(width - bevel * 2) / 2);
   g.rotateY(-Math.PI / 2);
   return g;
-}
-
-export function carSculpt(out: Sculpt, x: number, z: number, yaw: number, color: number, type: number) {
-  const place = (g: THREE.BufferGeometry, mat: 'gloss' | 'matte' | 'metal' | 'glow', c: number, gain = 1) => out.add(mat, g, c, { p: [x, 0, z], r: [0, yaw, 0] }, gain);
-  const at = (g: THREE.BufferGeometry, a: number, b: number, c: number) => (g.translate(a, b, c), g);
-  const van = type === 1;
-  if (van) {
-    place(profile([[-2.6, 0.45], [2.5, 0.45], [2.62, 0.95], [1.95, 1.2], [1.35, 2.15], [-2.5, 2.2], [-2.65, 1.2]], 1.95, 0.1), 'gloss', color);
-    place(profile([[1.0, 1.28], [1.86, 1.28], [1.36, 2.0], [1.0, 2.02]], 1.99, 0.03), 'gloss', 0x0d1114);
-    place(at(new THREE.BoxGeometry(1.55, 0.75, 0.05).rotateX(-0.56), 0, 1.66, 1.72), 'gloss', 0x0d1114);
-  } else {
-    place(profile([[-2.2, 0.38], [2.15, 0.38], [2.25, 0.62], [2.12, 0.82], [1.0, 0.98], [-1.55, 1.0], [-2.2, 0.94], [-2.28, 0.6]], 1.86, 0.1), 'gloss', color);
-    place(profile([[-1.65, 0.98], [1.0, 0.96], [0.3, 1.42], [-0.95, 1.44]], 1.56, 0.08), 'gloss', 0x0c1013);
-    place(profile([[-0.98, 1.4], [0.32, 1.38], [0.2, 1.48], [-0.85, 1.5]], 1.46, 0.05), 'gloss', color);
-    for (const s of [-1, 1]) place(at(new THREE.BoxGeometry(0.05, 0.46, 0.09), s * 0.8, 1.2, -0.35), 'gloss', color);
-  }
-  const L = van ? 2.62 : 2.22, w = van ? 0.72 : 0.68, hy = van ? 0.82 : 0.68;
-  for (const s of [-1, 1]) {
-    place(at(new THREE.BoxGeometry(0.36, 0.15, 0.06), s * w, hy, L), 'metal', 0xd8d8cf);
-    place(at(new THREE.BoxGeometry(0.34, 0.13, 0.06), s * w, hy + 0.05, -L - 0.03), 'gloss', 0x8a1410);
-    place(at(new THREE.BoxGeometry(0.12, 0.13, 0.18), s * (van ? 1.08 : 0.98), van ? 1.35 : 1.02, 0.85), 'matte', 0x17191b);
-    for (const wz of [van ? 1.65 : 1.38, van ? -1.6 : -1.36]) {
-      place(at(new THREE.CylinderGeometry(0.44, 0.44, 0.06, 18).rotateZ(Math.PI / 2), s * 0.91, 0.42, wz), 'matte', 0x060606);
-      place(at(new THREE.CylinderGeometry(0.35, 0.35, 0.24, 18).rotateZ(Math.PI / 2), s * 0.86, 0.35, wz), 'matte', 0x111213);
-      place(at(new THREE.CylinderGeometry(0.21, 0.19, 0.26, 10).rotateZ(Math.PI / 2), s * 0.865, 0.35, wz), 'metal', 0x85888a);
-    }
-  }
-  place(at(new THREE.BoxGeometry(1.7, 0.2, 0.12), 0, 0.44, L), 'matte', 0x1b1d1f);
-  place(at(new THREE.BoxGeometry(1.7, 0.2, 0.12), 0, 0.44, -L - 0.03), 'matte', 0x1b1d1f);
-  place(at(new THREE.BoxGeometry(0.7, 0.14, 0.05), 0, van ? 0.75 : 0.62, L + 0.05), 'matte', 0x08090a);
-  place(at(new THREE.BoxGeometry(0.46, 0.11, 0.03), 0, 0.6, -L - 0.08), 'matte', 0xc9c8bb);
 }
 
 /** Armi: canna lungo +Z, impugnatura all'origine. */
@@ -242,6 +211,40 @@ export function pickupModel(kind: 'medikit' | 'corazza') {
       s.rbox('matte', 0x2b3a4a, 0.5, 0.55, 0.22, 0, 0, 0, 0.08);
       s.box('glow', 0x4aa8ff, 0.34, 0.08, 0.24, 0, 0.08, 0, undefined, 2);
       s.box('glow', 0x4aa8ff, 0.34, 0.08, 0.24, 0, -0.1, 0, undefined, 2);
+    }
+  });
+}
+
+/** Oggetti da raccogliere o da difendere. */
+export type PropKind = 'cassa' | 'fusibile' | 'borsa' | 'pizza' | 'centralina' | 'valvola';
+export function propModel(k: PropKind) {
+  return cached('prop:' + k, (s) => {
+    if (k === 'cassa') {
+      s.rbox('matte', 0x4d5a34, 0.9, 0.55, 0.6, 0, 0, 0, 0.05);
+      for (const x of [-0.3, 0.3]) s.box('metal', 0x2a2e20, 0.07, 0.58, 0.63, x, 0, 0);
+      s.box('glow', 0xffc23c, 0.24, 0.1, 0.62, 0, 0.02, 0, undefined, 1.6);
+    } else if (k === 'fusibile') {
+      s.cyl('glass', 0x9fd0e0, 0.13, 0.13, 0.5, 0, 0, 0, undefined, 14);
+      s.cyl('glow', 0x58d8ff, 0.05, 0.05, 0.46, 0, 0, 0, undefined, 8, 3);
+      for (const y of [-0.27, 0.27]) s.cyl('metal', 0xb58a35, 0.15, 0.15, 0.12, 0, y, 0, undefined, 14);
+    } else if (k === 'borsa') {
+      s.rbox('cloth', 0x2b2320, 0.7, 0.38, 0.34, 0, 0, 0, 0.12);
+      s.box('metal', 0xc79a3c, 0.5, 0.03, 0.36, 0, 0.12, 0);
+      s.box('glow', 0x7ddc5a, 0.2, 0.16, 0.35, 0, -0.02, 0, undefined, 1.4);
+    } else if (k === 'pizza') {
+      for (let i = 0; i < 3; i++) s.box('cloth', i % 2 ? 0xd9cdb0 : 0xe6dcc4, 0.52, 0.07, 0.52, 0, i * 0.08 - 0.08, 0);
+      s.box('glow', 0xff5a3c, 0.3, 0.02, 0.3, 0, 0.13, 0, undefined, 1.3);
+    } else if (k === 'centralina') {
+      s.rbox('metal', 0x5d6b62, 1.5, 2, 0.8, 0, 1, 0, 0.05);
+      s.box('matte', 0x23282a, 0.02, 1.7, 0.02, 0, 1, 0.41);
+      s.box('glow', 0xffc23c, 0.4, 0.36, 0.03, -0.37, 1.4, 0.41, undefined, 1.2);
+      for (let i = 0; i < 4; i++) s.box('glow', i % 2 ? 0xff3a22 : 0x4dff88, 0.07, 0.07, 0.03, 0.2 + i * 0.12, 1.5, 0.41, undefined, 2);
+      s.cyl('metal', 0x2c3032, 0.06, 0.06, 2, 0.5, 2.6, 0);
+    } else {
+      s.cyl('metal', 0x8b4a2a, 0.13, 0.17, 0.9, 0, 0.45, 0);
+      s.add('metal', new THREE.TorusGeometry(0.34, 0.045, 8, 20), 0xc23a22, { p: [0, 0.95, 0], r: [Math.PI / 2, 0, 0] });
+      for (const a of [0, 1.05, 2.1]) s.box('metal', 0xc23a22, 0.66, 0.04, 0.05, 0, 0.95, 0, [0, a, 0]);
+      s.sph('glow', 0xffc23c, 0.07, 0, 0.99, 0, undefined, 8, 2);
     }
   });
 }

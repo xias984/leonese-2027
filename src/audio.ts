@@ -138,6 +138,46 @@ class Sfx {
     }
     this.rotorG.gain.setTargetAtTime(v * 0.55, c.currentTime, 0.2);
   }
+  private eng?: { g: GainNode; o: OscillatorNode[]; f: BiquadFilterNode; sk: GainNode };
+  /** Motore dell'auto: k 0…1 di giri, gas 0…1, slitta 0…1; spento con on=false. */
+  engine(on: boolean, k = 0, gas = 0, slip = 0) {
+    const c = this.ctx;
+    if (!c || (!on && !this.eng)) return;
+    if (!this.eng) {
+      const g = c.createGain(), f = c.createBiquadFilter(), sk = c.createGain(), n = c.createBufferSource(), bp = c.createBiquadFilter();
+      f.type = 'lowpass';
+      g.gain.value = sk.gain.value = 0;
+      const o = (['sawtooth', 'square'] as const).map((t) => { const q = c.createOscillator(); q.type = t; q.connect(f); q.start(); return q; });
+      f.connect(g).connect(this.out);
+      n.buffer = this.noise;
+      n.loop = true;
+      bp.type = 'bandpass';
+      bp.frequency.value = 1500;
+      bp.Q.value = 5;
+      n.connect(bp).connect(sk).connect(this.out);
+      n.start();
+      this.eng = { g, o, f, sk };
+    }
+    const { g, o, f, sk } = this.eng, t = c.currentTime;
+    // quattro marce finte: i giri salgono e ricadono
+    const gear = Math.min(3, Math.floor(k * 4)), rev = 0.35 + (k * 4 - gear) * 0.5 + gear * 0.06;
+    o[0].frequency.setTargetAtTime(38 + rev * 85, t, 0.05);
+    o[1].frequency.setTargetAtTime(19 + rev * 42.5, t, 0.05);
+    f.frequency.setTargetAtTime(220 + rev * 500 + gas * 500, t, 0.08);
+    g.gain.setTargetAtTime(on ? 0.07 + gas * 0.07 : 0, t, 0.08);
+    sk.gain.setTargetAtTime(on ? Math.min(0.32, slip * 0.32) : 0, t, 0.05);
+  }
+  crash(k: number, dist = 0) {
+    const v = k / (1 + dist * 0.05);
+    this.burst(0.35, 2600, 0.9 * v, 'lowpass', 200);
+    this.burst(0.5, 5200, 0.35 * v, 'bandpass', 2400, 3);
+    this.tone(120, 40, 0.25, 0.7 * v, 'triangle');
+  }
+  horn() { for (const f of [392, 494]) this.tone(f, f, 0.4, 0.14, 'sawtooth'); }
+  door() { this.burst(0.09, 700, 0.6, 'lowpass', 120); }
+  /** Bip di dialogo, più grave o acuto secondo chi parla. */
+  voice(p: number) { this.tone(150 * p, 130 * p, 0.05, 0.05, 'triangle'); }
+  check() { this.tone(660, 660, 0.09, 0.16, 'triangle'); this.tone(990, 990, 0.16, 0.16, 'triangle', 0.08); }
   /** Sequencer di tensione: basso e percussioni crescono con il combattimento. */
   music(on: boolean) {
     const c = this.ctx;

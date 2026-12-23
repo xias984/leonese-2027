@@ -1,9 +1,13 @@
 ﻿import * as THREE from 'three';
 import { Colliders, Nav, type Box } from './physics';
+import { RC, phase } from './roads';
+import { CARS, paintFor, type CarKind } from './carmodels';
+import { save } from './weapons';
 import { MAT, Sculpt, instantiate, rng, tile, v3, type V3 } from './util';
 import * as T from './textures';
-import { carSculpt } from './models';
 
+export interface Parked { kind: CarKind; color: number; x: number; z: number; yaw: number }
+type Quads = { p: number[]; u: number[] };
 export interface GameMap {
   kind: 'citta' | 'piscina';
   group: THREE.Group;
@@ -21,6 +25,11 @@ export interface GameMap {
   waters: THREE.MeshStandardMaterial[];
   mini: HTMLCanvasElement;
   miniScale: number;
+  /** Posti auto: il gioco vi crea veicoli veri, tutti guidabili. */
+  parks: Parked[];
+  road?: THREE.MeshStandardMaterial;
+  /** Luci dei semafori: [nord-sud, est-ovest] × [rosso, giallo, verde]. */
+  signals?: THREE.MeshBasicMaterial[][];
   gate?: { mesh: THREE.Group; box: Box };
   rebake(): void;
 }
@@ -28,9 +37,14 @@ export interface GameMap {
 export const HELIPAD = v3(87, 0.35, -87);
 export const FORT = v3(-87, 0, -87);
 export const PIAZZA = v3(-29, 0, -29);
+/** Luoghi delle attività: sul bordo strada, sempre liberi da auto parcheggiate. */
+export const SPOTS = {
+  officina: v3(52.6, 0, 36), gara: v3(5.6, 0, 84), furto: v3(63.4, 0, 24), scorta: v3(-52.6, 0, -24), corriere: v3(-32, 0, 63.4),
+  bersaglio: v3(32, 0, -52.6), difesa: v3(-63.4, 0, 32), consegne: v3(-24, 0, 5.4), avamposto: v3(5.4, 0, -88), blindato: v3(92, 0, 63.4),
+  piazza: v3(-26, 0, -12.5),
+};
 const PITCH = 58, HB = 22;
 const BC = [-87, -29, 29, 87];
-const RC = [-116, -58, 0, 58, 116];
 const NS = ['Lungomare Ovest', 'Via della Roccaforte', 'Corso Leonese', 'Via dei Mille', 'Lungomare Est'];
 const EW = ['Viale del Faro', 'Via Bastione', 'Via Vecchia', 'Via del Mercato', 'Banchina del Porto'];
 const ZONE: Record<string, string> = { '0,0': 'Roccaforte', '3,0': 'Eliporto', '1,1': 'Piazza Leonardo', '3,2': 'Parco delle Palme', '2,3': 'Scalo Merci' };
@@ -41,7 +55,12 @@ class Builder {
   s = new Sculpt();
   lamps: V3[] = [];
   walls: { p: number[]; n: number[]; u: number[] }[];
-  signs: { p: number[]; u: number[] };
+  signs: Quads;
+  plates: Quads = { p: [], u: [] };
+  tags: Quads = { p: [], u: [] };
+  parks: Parked[] = [];
+  /** Preset basso: niente mappe delle normali. */
+  fine = save.d.quality !== 'bassa';
   pools: THREE.BufferGeometry[] = [];
   mini: HTMLCanvasElement;
   mx: CanvasRenderingContext2D;
@@ -78,12 +97,12 @@ class Builder {
       W.u.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
     });
   }
-  sign(i: number, x: number, y: number, z: number, w: number, h: number, dir: number) {
+  sign(i: number, x: number, y: number, z: number, w: number, h: number, dir: number, q: Quads = this.signs, n = T.SIGNS.length) {
     const rx = Math.cos((dir * Math.PI) / 2), rz = -Math.sin((dir * Math.PI) / 2);
-    const n = T.SIGNS.length, v1 = 1 - i / n, v0 = 1 - (i + 1) / n;
+    const v1 = 1 - i / n, v0 = 1 - (i + 1) / n;
     const a = [x - (rx * w) / 2, z - (rz * w) / 2], b = [x + (rx * w) / 2, z + (rz * w) / 2];
-    this.signs.p.push(a[0], y, a[1], b[0], y, b[1], b[0], y + h, b[1], a[0], y, a[1], b[0], y + h, b[1], a[0], y + h, a[1]);
-    this.signs.u.push(0, v0, 1, v0, 1, v1, 0, v0, 1, v1, 0, v1);
+    q.p.push(a[0], y, a[1], b[0], y, b[1], b[0], y + h, b[1], a[0], y, a[1], b[0], y + h, b[1], a[0], y + h, a[1]);
+    q.u.push(0, v0, 1, v0, 1, v1, 0, v0, 1, v1, 0, v1);
   }
   building(cx: number, cz: number, w: number, d: number, floors: number, st: number, shops = true) {
     const { s, r } = this;
@@ -110,7 +129,9 @@ class Builder {
         const k = r();
         const ww = len / bays - 1.1;
         if (k < 0.42) {
-          s.box('gloss', 0x1a2228, ww, 2.5, 0.1, x, 1.75, z, rot);
+          s.box('glass', 0x1a2228, ww, 2.5, 0.1, x, 1.75, z, rot);
+          // vetrina illuminata dall'interno
+          if (r() < 0.55) s.box('glow', [0xffc98a, 0xffe2b8, 0xa8d8ff][Math.floor(r() * 3)], ww - 0.5, 0.35, 0.06, ...((p: [number, number]) => [p[0], 2.72, p[1]] as [number, number, number])(at(t, 0.04)), rot, 0.55);
           s.box('matte', 0x2d2a27, ww + 0.2, 0.5, 0.2, x, 0.4, z, rot);
           s.box('matte', 0x2d2a27, 0.1, 2.5, 0.2, x, 1.75, z, rot);
         } else if (k < 0.75) {
@@ -123,9 +144,12 @@ class Builder {
         if (shops && k < 0.42) {
           const [ax, az] = at(t, 0.6);
           const c = [0x7c2b22, 0x2b5141, 0x8a7a55, 0x34465c][Math.floor(r() * 4)];
-          s.box('matte', c, ww + 0.4, 0.07, 1.4, ax, 3.05, az, [0.32, rot[1], 0]);
+          s.box('cloth', c, ww + 0.4, 0.07, 1.4, ax, 3.05, az, [0.32, rot[1], 0]);
         }
       }
+      if (r() < 0.2) { const [x, z] = at((r() - 0.5) * len * 0.5, 0.1); this.sign(Math.floor(r() * T.WALLS.length), x, 0.7, z, 5, 1.25, dir, this.tags, T.WALLS.length); }
+      // pluviale: spezza le facciate e sporca lo spigolo
+      { const [x, z] = at(len / 2 - 0.5, 0); s.cyl('metal', 0x4c4640, 0.07, 0.07, h - 0.4, x, h / 2, z, undefined, 6); }
       if (shops && r() < 0.62) {
         const [x, z] = at((r() - 0.5) * len * 0.3, 0.12);
         const sw = Math.min(7, len * 0.55);
@@ -245,12 +269,30 @@ class Builder {
     }
     this.solid(x, z, rot ? W : L, rot ? L : W, y + H, y);
   }
-  car(x: number, z: number, yaw: number, color: number, type = 0) {
-    carSculpt(this.s, x, z, yaw, color, type);
-    const along = Math.abs(Math.sin(yaw)) > 0.7;
-    const L = type === 1 ? 5.4 : 4.5, W = 1.95;
-    this.solid(x, z, along ? L : W, along ? W : L, 1.25);
-    this.solid(x, z, along ? 2.4 : W - 0.3, along ? W - 0.3 : 2.4, type === 1 ? 2.2 : 1.5);
+  /** Posto auto, saltato se cade su un luogo di attività o su un'altra copertura. */
+  car(x: number, z: number, yaw: number) {
+    const { r } = this, k = r(), kind: CarKind = k < 0.4 ? 'berlina' : k < 0.56 ? 'suv' : k < 0.72 ? 'furgone' : k < 0.84 ? 'taxi' : k < 0.95 ? 'sportiva' : 'blindata';
+    const p = { kind, color: paintFor(kind, r()), x, z, yaw };
+    if (Object.values(SPOTS).some((q) => Math.hypot(q.x - x, q.z - z) < 8)) return;
+    const al = Math.abs(Math.sin(yaw)) > 0.7, L = CARS[kind].L / 2 + 0.3;
+    if (this.col.boxes.some((b) => b.x0 < x + (al ? L : 1) && b.x1 > x - (al ? L : 1) && b.z0 < z + (al ? 1 : L) && b.z1 > z - (al ? 1 : L))) return;
+    this.parks.push(p);
+  }
+  /** Cartello con scritta propria su due pali. */
+  board(lines: string[], fg: string, bg: string, x: number, y: number, z: number, w: number, h: number, yaw: number, lit = 0.8) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: T.textTexture(lines, fg, bg, 1024, Math.round((1024 * h) / w)), color: new THREE.Color().setScalar(lit) }));
+    m.position.set(x, y, z);
+    m.rotation.y = yaw;
+    this.g.add(m);
+    this.s.box('metal', 0x2a2d30, w + 0.3, h + 0.3, 0.2, x - Math.sin(yaw) * 0.13, y, z - Math.cos(yaw) * 0.13, [0, yaw, 0]);
+  }
+  /** Cavo teso tra due punti, con la sua pancia. */
+  cable(a: V3, b: V3, sag: number) {
+    const n = 7, at = (t: number) => a.clone().lerp(b, t).setY(a.y + (b.y - a.y) * t - Math.sin(t * Math.PI) * sag);
+    for (let i = 0; i < n; i++) {
+      const p = at(i / n), q = at((i + 1) / n), l = p.distanceTo(q), m = p.clone().lerp(q, 0.5), d = q.clone().sub(p);
+      this.s.box('matte', 0x0c0d0e, 0.035, 0.035, l, m.x, m.y, m.z, [-Math.asin(d.y / l), Math.atan2(d.x, d.z), 0]);
+    }
   }
   plane(mat: THREE.Material, w: number, d: number, x: number, y: number, z: number, rep: number) {
     const g = new THREE.PlaneGeometry(w, d);
@@ -263,9 +305,9 @@ class Builder {
     this.g.add(m);
     return m;
   }
-  finish(kind: GameMap['kind'], bx: number, bz: number, o: Pick<GameMap, 'ground' | 'inWater' | 'place' | 'waters'>, navBlock?: (x: number, z: number) => boolean): GameMap {
+  finish(kind: GameMap['kind'], bx: number, bz: number, o: Pick<GameMap, 'ground' | 'inWater' | 'place' | 'waters' | 'road' | 'signals'>, navBlock?: (x: number, z: number) => boolean): GameMap {
     const facadeMats = T.facades().map((f, i) => {
-      const m = new THREE.MeshStandardMaterial({ map: f.map, emissiveMap: f.glow, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: f.rough, metalness: i === 4 ? 0.4 : 0 });
+      const m = new THREE.MeshStandardMaterial({ map: f.map, emissiveMap: f.glow, emissive: 0xffffff, emissiveIntensity: 0.5, roughnessMap: f.surf, metalnessMap: f.surf, roughness: 1, metalness: 1, normalMap: this.fine ? f.normal : null });
       const W = this.walls[i];
       if (W.p.length) {
         const g = new THREE.BufferGeometry();
@@ -285,6 +327,18 @@ class Builder {
       g.setAttribute('uv', new THREE.Float32BufferAttribute(this.signs.u, 2));
       this.g.add(new THREE.Mesh(g, signMat));
     }
+    const flat = (q: Quads, map: THREE.Texture, lit: boolean) => {
+      if (!q.p.length) return;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(q.p, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(q.u, 2));
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, roughness: 0.8, transparent: !lit, depthWrite: lit, polygonOffset: true, polygonOffsetFactor: -2 }));
+      m.receiveShadow = true;
+      this.g.add(m);
+    };
+    flat(this.plates, T.plates([...NS, ...EW]), true);
+    flat(this.tags, T.graffiti(), false);
     const poolMat = new THREE.MeshBasicMaterial({ map: T.softDisc(), color: 0xff9a45, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false });
     const disc = new THREE.InstancedMesh(new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), poolMat, Math.max(1, this.lamps.length));
     this.lamps.forEach((l, i) => disc.setMatrixAt(i, new THREE.Matrix4().makeTranslation(l.x, 0.19, l.z)));
@@ -295,7 +349,7 @@ class Builder {
     const nav = new Nav(this.half);
     const rebake = () => nav.bake(this.col, navBlock, bx, bz);
     rebake();
-    return { kind, group: this.g, col: this.col, nav, bx, bz, lamps: this.lamps, facadeMats, signMat, poolMat, mini: this.mini, miniScale: this.ms, rebake, ...o };
+    return { kind, group: this.g, col: this.col, nav, bx, bz, lamps: this.lamps, facadeMats, signMat, poolMat, parks: this.parks, mini: this.mini, miniScale: this.ms, rebake, ...o };
   }
 }
 
@@ -310,10 +364,11 @@ export function buildCity(): GameMap {
   const { s, r } = b;
   b.mx.fillStyle = '#4c5158';
   b.mx.fillRect(0, 0, 9999, 9999);
-  const asphalt = new THREE.MeshStandardMaterial({ map: T.asphalt(), roughnessMap: T.wetness(), roughness: 0.95, metalness: 0.05 });
-  const paving = new THREE.MeshStandardMaterial({ map: T.paving(), roughness: 0.9 });
+  const as = T.asphalt(), pv = T.paving(), fine = b.fine;
+  const asphalt = new THREE.MeshStandardMaterial({ map: as.map, roughnessMap: T.wetness(), roughness: 0.92, metalness: 0.03, normalMap: fine ? as.normal : null, normalScale: new THREE.Vector2(0.8, 0.8) });
+  const paving = new THREE.MeshStandardMaterial({ map: pv.map, roughness: 0.88, normalMap: fine ? pv.normal : null });
   const concrete = new THREE.MeshStandardMaterial({ map: T.concrete(), roughness: 0.92 });
-  b.plane(asphalt, 260, 260, 0, 0, 0, 9);
+  b.plane(asphalt, 260, 260, 0, 0, 0, 16);
   s.box('matte', 0x5b5851, 262, 6, 262, 0, -3.06, 0);
   for (const q of [-129.5, 129.5]) {
     s.box('matte', 0x7b776d, 260, 1, 0.6, 0, 0.5, q);
@@ -344,7 +399,50 @@ export function buildCity(): GameMap {
           s.box('matte', paint, 0.55, 0.012, 2.6, c + i * 1.15, 0.012, q + sg * 9);
           s.box('matte', paint, 2.6, 0.012, 0.55, q + sg * 9, 0.012, c + i * 1.15);
         }
+    // linee di bordo, linee d'arresto, tombini
+    for (const q of BC) {
+      for (const sd of [-4.35, 4.35]) {
+        s.box('matte', 0x8f8d84, 0.12, 0.012, 34, c + sd, 0.012, q);
+        s.box('matte', 0x8f8d84, 34, 0.012, 0.12, q, 0.012, c + sd);
+      }
+      for (const sd of [-1, 1]) {
+        s.box('matte', paint, 3.6, 0.012, 0.4, c - sd * 2.5, 0.012, q + sd * 17.6);
+        s.box('matte', paint, 0.4, 0.012, 3.6, q + sd * 17.6, 0.012, c + sd * 2.5);
+        s.cyl('metal', 0x2a2b2c, 0.42, 0.42, 0.02, c + sd * 1.4, 0.008, q + r() * 24 - 12, undefined, 14);
+        s.box('metal', 0x1d1e1f, 0.4, 0.02, 0.9, c + sd * 6.7, 0.01, q + r() * 24 - 12);
+      }
+    }
   }
+  // semafori e targhe con i nomi delle vie
+  const bulbs: [number, number, number, number][][] = [[], []];
+  RC.forEach((c, i) => RC.forEach((q, j) => {
+    for (const [sx, sz, vert, dir] of [[-1, -1, 1, 2], [1, 1, 1, 0], [1, -1, 0, 1], [-1, 1, 0, 3]] as const) {
+      const x = c + sx * 7.8, z = q + sz * 7.8;
+      if (Math.abs(x) > 123 || Math.abs(z) > 123) continue;
+      const nx = [0, 1, 0, -1][dir], nz = [1, 0, -1, 0][dir];
+      s.cyl('metal', 0x24292b, 0.06, 0.08, 3.9, x, 2, z, undefined, 7);
+      s.rbox('matte', 0x111416, 0.34, 1, 0.3, x + nx * 0.12, 3.5, z + nz * 0.12, 0.06, [0, (dir * Math.PI) / 2, 0]);
+      for (let k = 0; k < 3; k++) {
+        s.box('matte', 0x111416, 0.26, 0.03, 0.16, x + nx * 0.34, 3.95 - k * 0.3, z + nz * 0.34, [0, (dir * Math.PI) / 2, 0]);
+        bulbs[vert ? 0 : 1].push([x + nx * 0.28, 3.8 - k * 0.3, z + nz * 0.28, dir]);
+      }
+      b.col.add(x, z, 0.22, 0.22, 0, 4);
+      if (dir === 0) {
+        s.box('metal', 0x8b8d8e, 0.03, 0.36, 1.7, x, 2.85, z + 0.9);
+        s.box('metal', 0x8b8d8e, 1.7, 0.36, 0.03, x + 0.9, 2.45, z);
+        for (const e of [1, 3]) b.sign(i, x + (e === 1 ? 0.03 : -0.03), 2.68, z + 0.9, 1.66, 0.34, e, b.plates, 10);
+        for (const e of [0, 2]) b.sign(5 + j, x + 0.9, 2.28, z + (e ? -0.03 : 0.03), 1.66, 0.34, e, b.plates, 10);
+      }
+    }
+  }));
+  const signals = bulbs.map((list) => [0, 1, 2].map((k) => {
+    const m = new THREE.MeshBasicMaterial({ color: 0x111111 }), pick = list.filter((_, n) => n % 3 === k);
+    const im = new THREE.InstancedMesh(new THREE.CircleGeometry(0.1, 12), m, pick.length);
+    pick.forEach(([x, y, z, d], n) => im.setMatrixAt(n, new THREE.Matrix4().makeRotationY((d * Math.PI) / 2).setPosition(x, y, z)));
+    im.frustumCulled = false;
+    b.g.add(im);
+    return m;
+  }));
 
   // edifici
   BC.forEach((x, i) =>
@@ -371,13 +469,50 @@ export function buildCity(): GameMap {
         if (Math.abs(c - sd * 7.7) < 123 && Math.abs(o) > 0) b.lamp(z + o * 0.35, c - sd * 7.7, 0, sd);
       }
 
+  // avamposti: coperture nella fascia di sosta, le corsie restano libere per guidare
+  for (const [ox, oz] of [[0, 58], [58, 0], [58, -58], [-58, 0], [0, 0], [-58, 58]]) {
+    b.sandbags(ox - 5.7, oz + 13, false, 2.4);
+    b.jersey(ox + 5.7, oz + 14, false, 2.5);
+    b.sandbags(ox + 13, oz + 5.7, true, 2.4);
+    b.jersey(ox - 14, oz - 5.7, true, 2.5);
+    b.crate(ox + 5.8, oz - 13, 1.25);
+    b.crate(ox - 13, oz + 5.9, 1.2);
+  }
+  // l'Officina di Mara: tettoia, insegna, gomme e bidoni
+  {
+    const { x, z } = SPOTS.officina, ox = x - 4;
+    s.box('metal', 0x57606a, 4.4, 0.18, 10, ox, 3.6, z, [0, 0, -0.06]);
+    for (const q of [-4.6, 4.6]) { s.cyl('metal', 0x8a3a22, 0.1, 0.1, 3.5, ox + 1.9, 1.75, z + q); b.solid(ox + 1.9, z + q, 0.25, 0.25, 3.6); }
+    b.board(['OFFICINA MARA'], '#ffd27a', '#1a2733', ox + 2.35, 4.2, z, 7.5, 1.1, Math.PI / 2, 1.25);
+    for (let i = 0; i < 4; i++) s.add('matte', new THREE.TorusGeometry(0.27, 0.11, 8, 16), 0x121213, { p: [ox - 1.2, 0.28 + i * 0.21, z - 3.6], r: [Math.PI / 2, 0, 0] });
+    b.solid(ox - 1.2, z - 3.6, 0.7, 0.7, 1.1);
+    for (const q of [2.6, 3.4]) s.cyl('metal', q > 3 ? 0x8c2f22 : 0x2c5470, 0.29, 0.29, 0.88, ox - 1.2, 0.6, z + q);
+    b.solid(ox - 1.2, z + 3, 0.6, 1.5, 1.05);
+    s.box('metal', 0x7d1f18, 0.6, 1, 1.4, ox - 1.3, 0.66, z);
+    for (const q of [-2.5, 2.5]) s.box('glow', 0xfff0cc, 0.12, 0.05, 1.2, ox, 3.46, z + q, undefined, 1.6);
+  }
+  // portali con le indicazioni, sopra le corsie
+  for (const [x, z, yaw, l] of [[0, 29, 0, ['↑ PIAZZA LEONARDO', '← ROCCAFORTE']], [-29, 58, Math.PI / 2, ['↑ PORTO', '← OFFICINA MARA']], [58, -29, Math.PI, ['↑ OFFICINA MARA', '→ PIAZZA']], [29, -58, -Math.PI / 2, ['↑ ELIPORTO', '← FARO']]] as [number, number, number, string[]][]) {
+    b.board(l, '#f3f1e6', '#1d5a3c', x, 6.4, z, 7, 1.9, yaw);
+    for (const q of [-7.4, 7.4]) {
+      const px = x + Math.cos(yaw) * q, pz = z - Math.sin(yaw) * q;
+      s.cyl('metal', 0x5b6063, 0.13, 0.16, 7, px, 3.5, pz);
+      b.solid(px, pz, 0.35, 0.35, 7);
+    }
+    s.box('metal', 0x5b6063, 15, 0.22, 0.22, x - Math.sin(yaw) * 0.35, 7, z - Math.cos(yaw) * 0.35, [0, yaw, 0]);
+  }
+  // cavi tra i palazzi
+  for (let i = 0; i < 14; i++) {
+    const c = RC[1 + (i % 3)], q = BC[Math.floor(i / 4)] + (r() - 0.5) * 22, y = 8 + r() * 3;
+    b.cable(v3(c - 11.5, y, q), v3(c + 11.5, y + r() * 2 - 1, q + (r() - 0.5) * 8), 0.7 + r() * 0.6);
+  }
+
   // auto parcheggiate
-  const colors = [0x23262b, 0x5c1f1c, 0x2b3c4e, 0x8b8a84, 0x4c4a40, 0xa67a2a, 0x36453a, 0x6e6f73];
   for (const c of RC)
     for (const z of BC)
       for (const sd of [-1, 1]) {
-        if (r() < 0.42) b.car(c + sd * 5.6, z + (r() - 0.5) * 24, sd > 0 ? 0 : Math.PI, colors[Math.floor(r() * 8)], r() < 0.22 ? 1 : 0);
-        if (r() < 0.36) b.car(z + (r() - 0.5) * 24, c + sd * 5.6, (sd * Math.PI) / 2, colors[Math.floor(r() * 8)], r() < 0.22 ? 1 : 0);
+        if (r() < 0.5) b.car(c + sd * 5.75, z + (r() - 0.5) * 24, sd > 0 ? Math.PI : 0);
+        if (r() < 0.42) b.car(z + (r() - 0.5) * 24, c + sd * 5.75, (sd * Math.PI) / 2);
       }
 
   // arredo urbano
@@ -390,6 +525,7 @@ export function buildCity(): GameMap {
           s.cyl('metal', 0x2f4a3b, 0.32, 0.28, 0.95, px, 0.62, pz);
           s.cyl('metal', 0x1c2a22, 0.34, 0.34, 0.08, px, 1.12, pz);
           b.solid(px, pz, 0.6, 0.6, 1.1);
+          for (let e = 0; e < 3; e++) s.sph('gloss', 0x141517, 0.26, px + (r() - 0.5) * 0.9, 0.36, pz + 0.7 + r() * 0.5, [1, 0.85, 1], 8);
         } else if (k < 0.55) {
           s.cyl('gloss', 0x9c2a1f, 0.15, 0.18, 0.7, px, 0.5, pz);
           s.sph('gloss', 0x9c2a1f, 0.17, px, 0.88, pz);
@@ -401,15 +537,6 @@ export function buildCity(): GameMap {
           b.solid(px, pz, 0.55, 1.8, 0.9);
         }
       }
-
-  // avamposti con coperture agli incroci
-  for (const [ox, oz] of [[0, 58], [58, 0], [58, -58], [-58, 0], [0, 0], [-58, 58]]) {
-    b.sandbags(ox - 3.4, oz + 4, false, 4);
-    b.sandbags(ox + 4, oz + 2.8, true, 3.6);
-    b.jersey(ox + 3.6, oz - 4.4, false);
-    b.jersey(ox - 4.8, oz - 2.6, true);
-    b.crate(ox + 0.8, oz - 0.6, 1.2);
-  }
 
   // Piazza Leonardo
   {
@@ -585,6 +712,8 @@ export function buildCity(): GameMap {
   const inBlock = (x: number, z: number) => BC.some((c) => Math.abs(x - c) < HB) && BC.some((c) => Math.abs(z - c) < HB);
   const map = b.finish('citta', 124, 124, {
     waters: [sea],
+    road: asphalt,
+    signals,
     inWater: () => false,
     ground: (x, z) => (Math.abs(x - HELIPAD.x) < 10 && Math.abs(z - HELIPAD.z) < 10 ? 0.35 : inBlock(x, z) ? 0.16 : 0),
     place(x, z) {
@@ -607,7 +736,7 @@ export function buildArena(): GameMap {
   b.mx.fillRect(0, 0, 9999, 9999);
   b.mrect('#5d5850', 0, 0, BX * 2, BZ * 2);
   b.mrect('#1f7486', 0, 0, POOL.x * 2, POOL.z * 2);
-  const deck = new THREE.MeshStandardMaterial({ map: T.paving(), color: 0xe9d9bd, roughness: 0.7 });
+  const deck = new THREE.MeshStandardMaterial({ map: T.paving().map, color: 0xe9d9bd, roughness: 0.7 });
   const tile = new THREE.MeshStandardMaterial({ map: T.tiles(), roughness: 0.3, emissive: 0x0d6f80, emissiveIntensity: 0.35 });
   const dz = 60 - POOL.z, dx = 60 - POOL.x;
   b.plane(deck, 120, dz, 0, 0, POOL.z + dz / 2, 6);
@@ -699,4 +828,13 @@ export function setLights(m: GameMap, lamps: number, windows: number) {
   m.poolMat.visible = lamps > 0;
   m.signMat.color.setScalar(lamps > 0 ? 0.6 + lamps * 0.7 : 0.1);
   for (const f of m.facadeMats) f.emissiveIntensity = windows;
+}
+const LIT = [new THREE.Color(5, 0.35, 0.15), new THREE.Color(4.5, 2.2, 0.2), new THREE.Color(0.3, 4, 1.2)], OFF = new THREE.Color(0x0c0d0e);
+/** Aggiorna i semafori; senza corrente restano spenti. */
+export function setSignals(m: GameMap, t: number, power: boolean) {
+  const p = phase(t);
+  m.signals?.forEach((l, h) => {
+    const on = p === (h ? 2 : 0) ? 2 : p === (h ? 3 : 1) ? 1 : 0;
+    l.forEach((q, k) => q.color.copy(power && k === on ? LIT[k] : OFF));
+  });
 }

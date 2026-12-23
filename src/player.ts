@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { Game } from './game';
 import { Actor } from './actors';
+import { Car } from './car';
+import { Civil } from './civil';
 import { Human, OUTFITS } from './human';
 import { heliModel } from './models';
 import { angDiff, clamp, damp, dampAng, rand, v3, type V3 } from './util';
@@ -156,6 +158,8 @@ export class Player extends Actor {
   armor = 0;
   push = v3();
   vehicle: Heli | null = null;
+  car: Car | null = null;
+  private lookT = 0;
   torch = false;
   aiming = false;
   reloadT = 0;
@@ -208,6 +212,8 @@ export class Player extends Actor {
     this.root.position.copy(this.pos);
   }
   private exitQuiet() {
+    if (this.car) { this.car.driver = 'nessuno'; this.car.team = 'n'; this.car = null; }
+    sfx.engine(false);
     this.vehicle?.board(false);
     this.vehicle = null;
     sfx.rotor(0);
@@ -224,7 +230,7 @@ export class Player extends Actor {
     sfx.reload();
   }
   override center(o: V3) {
-    const p = this.vehicle ? this.vehicle.pos : this.pos;
+    const p = this.vehicle ? this.vehicle.pos : this.car ? this.car.pos : this.pos;
     return o.set(p.x, p.y + (this.vehicle ? 1.9 : this.crouched ? 0.75 : 1.25), p.z);
   }
   override hurt(d: number, from?: V3) {
@@ -243,6 +249,7 @@ export class Player extends Actor {
         this.hp = 0;
       }
     } else {
+      if (this.car) { this.car.hurt(d * 0.9); this.g.fx.shake = Math.min(0.4, this.g.fx.shake + 0.08); d *= 0.28; }
       const a = Math.min(this.armor, d * 0.65);
       this.armor -= a;
       this.hp -= d - a;
@@ -255,8 +262,79 @@ export class Player extends Actor {
       this.g.playerDied();
     }
   }
+  /** Auto più vicina su cui si può salire. */
+  get nearCar(): Car | null {
+    if (this.car || this.vehicle || this.dead) return null;
+    let b: Car | null = null, bd = 3.4;
+    for (const c of this.g.cars) {
+      if (c.dead || c.sealed || c.burn >= 0 || c.team === 'e' || Math.abs(c.speed) > 11 || Math.abs(c.pos.y - this.pos.y) > 1.6) continue;
+      const dx = this.pos.x - c.pos.x, dz = this.pos.z - c.pos.z, s = Math.sin(c.yaw), q = Math.cos(c.yaw);
+      const d = Math.hypot(Math.max(0, Math.abs(dx * s + dz * q) - c.spec.L / 2), Math.max(0, Math.abs(-dx * q + dz * s) - c.spec.W / 2)) - (c.marked ? 0.8 : 0);
+      if (d < bd) { bd = d; b = c; }
+    }
+    return b && bd < 2.3 ? b : null;
+  }
+  enterCar(c: Car) {
+    const g = this.g;
+    if (c.driver === 'ia') {
+      const s = Math.sin(c.yaw), q = Math.cos(c.yaw), v = g.add(new Civil(g, c.pos.x + q * 1.7, c.pos.z - s * 1.7, true));
+      g.map.col.resolve(v.pos, v.r, 1.7);
+      g.ui.say('Automobilista', Civil.complaint(), 3);
+    }
+    c.wake();
+    c.driver = 'giocatore';
+    c.team = 'a';
+    c.roam = false;
+    c.path = [];
+    c.keep = true;
+    this.car = c;
+    this.crouched = false;
+    this.reloadT = 0;
+    this.torch = g.stage.dark;
+    this.root.visible = false;
+    this.lookT = 2;
+    g.ride(c, true);
+    g.fx.shake = 0;
+    sfx.door();
+    g.carTip();
+  }
+  exitCar(force = false) {
+    const g = this.g, c = this.car;
+    if (!c) return;
+    if (!force && Math.abs(c.speed) > 9) { g.ui.toast('Troppo veloce: frena prima di scendere', 1.5); return; }
+    const s = Math.sin(c.yaw), q = Math.cos(c.yaw), o = c.spec.W / 2 + 0.65;
+    this.car = null;
+    c.driver = 'nessuno';
+    c.team = 'n';
+    // portiera sinistra; se c'è un muro si esce dall'altra parte
+    let best = v3(c.pos.x + q * o, c.pos.y, c.pos.z - s * o), bd = 9;
+    for (const [a, b] of [[1, 0.3], [-1, 0.3], [0, -c.spec.L / 2 - 0.8], [0, c.spec.L / 2 + 0.8]]) {
+      const p = v3(c.pos.x + q * o * a + s * b, c.pos.y, c.pos.z - s * o * a + q * b), k = p.clone();
+      g.map.col.resolve(p, this.r, 1.8);
+      const d = p.distanceTo(k);
+      if (d < bd - 0.05) { bd = d; best = p; }
+    }
+    this.pos.copy(best);
+    this.vel.set(0, 0, 0);
+    this.root.visible = true;
+    this.torch = false;
+    this.vy = 0;
+    this.grounded = true;
+    this.face = this.yaw;
+    g.ride(c, false);
+    sfx.engine(false);
+    sfx.door();
+  }
+  /** L'auto esplode con Leonardo a bordo: viene sbalzato fuori. */
+  ejected(c: Car) {
+    this.exitCar(true);
+    this.push.set(this.pos.x - c.pos.x, 0, this.pos.z - c.pos.z).normalize().multiplyScalar(13);
+    this.hurt(30, c.pos);
+    this.g.godT = Math.max(this.g.godT, 0.6);
+  }
   toggleVehicle() {
     const g = this.g;
+    if (this.car) { this.exitCar(); return; }
     if (this.vehicle) {
       const h = this.vehicle;
       if (h.altitude > 1.2) { g.ui.toast(g.input.touch ? 'Atterra prima di uscire: tieni premuto Scendi' : 'Atterra prima di scendere (Q per scendere di quota)'); return; }
@@ -267,10 +345,11 @@ export class Player extends Actor {
       this.root.visible = true;
       this.vy = 0;
     } else if (this.canBoard) this.board(g.heli!);
+    else if (this.nearCar) this.enterCar(this.nearCar);
   }
   get canBoard() {
     const h = this.g.heli;
-    return !!h && !this.vehicle && h.m.root.visible && Math.hypot(h.pos.x - this.pos.x, h.pos.z - this.pos.z) < 5.5 && Math.abs(h.pos.y - this.pos.y) < 3;
+    return !!h && !this.vehicle && !this.car && h.m.root.visible && Math.hypot(h.pos.x - this.pos.x, h.pos.z - this.pos.z) < 5.5 && Math.abs(h.pos.y - this.pos.y) < 3;
   }
   board(h: Heli) {
     this.vehicle = h;
@@ -282,6 +361,7 @@ export class Player extends Actor {
   }
   look() {
     const i = this.g.input, s = 0.0021 * (this.aiming && !this.vehicle ? 0.62 : 1) * (this.onTarget ? 0.6 : 1);
+    this.lookT = i.mx || i.my || i.btn[0] ? 0 : this.lookT;
     this.yaw -= i.mx * s;
     this.pitch = clamp(this.pitch - i.my * s, this.vehicle ? -1.2 : -1.15, this.vehicle ? 0.7 : 1.05);
   }
@@ -307,6 +387,7 @@ export class Player extends Actor {
       if (i.hit('KeyG')) this.toggleVehicle();
       return;
     }
+    if (this.car) { this.driving(dt, this.car); return; }
     this.r = 0.38; this.h = this.crouched ? 1.15 : 1.8; this.flying = false;
     if (this.sinceHurt > 5) this.hp = Math.min(this.maxHp, this.hp + dt * 9);
 
@@ -347,13 +428,11 @@ export class Player extends Actor {
     if (this.swim && (this.stepT -= dt) <= 0 && Math.hypot(this.vel.x, this.vel.z) > 1) { this.stepT = 0.4; g.fx.splash(p, 5, 0.6); }
 
     // armi
-    WEAPONS.forEach((w, n) => { if (i.hit('Digit' + (n + 1))) this.equip(w.id); });
-    if (i.wheel) {
-      const o = WEAPONS.map((w) => w.id).filter((w) => save.d.owned.includes(w));
-      this.equip(o[(o.indexOf(this.weapon) + Math.sign(i.wheel) + o.length) % o.length]);
-    }
+    this.choose();
     if (i.hit('KeyF')) { this.torch = !this.torch; sfx.click(); }
     if (i.hit('KeyG')) this.toggleVehicle();
+    else if (i.hit('KeyE') && this.nearCar) this.enterCar(this.nearCar);
+    if (this.vehicle || this.car) return;
     this.computeAim(200);
     this.shooting(dt);
 
@@ -370,14 +449,62 @@ export class Player extends Actor {
     this.spot.position.set(p.x - fz * 0.25, p.y + (this.crouched ? 1 : 1.5), p.z + fx * 0.25).addScaledVector(v3(fx, 0, fz), 0.45);
     this.spot.target.position.copy(this.aimPoint);
   }
+  private choose() {
+    const i = this.g.input;
+    WEAPONS.forEach((w, n) => { if (i.hit('Digit' + (n + 1))) this.equip(w.id); });
+    if (i.wheel) {
+      const o = WEAPONS.map((w) => w.id).filter((w) => save.d.owned.includes(w));
+      this.equip(o[(o.indexOf(this.weapon) + Math.sign(i.wheel) + o.length) % o.length]);
+    }
+  }
+  private driving(dt: number, c: Car) {
+    const g = this.g, i = g.input, p = this.pos;
+    // sul joystick la diagonale non deve togliere gas
+    const gas = i.touch ? clamp(i.fwd * 1.6, -1, 1) : i.fwd, st = i.touch ? clamp(i.side * 1.15, -1, 1) : i.side;
+    c.drive(dt, c.burn >= 0 && c.hp <= 0 ? 0 : gas, st, i.key('Space'));
+    p.copy(c.pos);
+    this.vel.copy(c.vel);
+    this.r = 1.2; this.h = 1.5; this.flying = false; this.aiming = false; this.swim = false; this.grounded = true;
+    this.root.position.copy(p);
+    if (this.sinceHurt > 5) this.hp = Math.min(this.maxHp, this.hp + dt * 9);
+    if (c.burn > 0) g.ui.toast('L\'auto sta per esplodere: scendi!', 0.4);
+    // la visuale torna dietro l'auto quando non la si muove
+    this.lookT += dt;
+    if (this.lookT > 0.9 && Math.abs(c.speed) > 2) {
+      this.yaw = dampAng(this.yaw, c.yaw, c.speed > 0 ? 2.8 : 0, dt);
+      this.pitch = damp(this.pitch, -0.13, 2, dt);
+    }
+    if (i.hit('KeyF')) { this.torch = !this.torch; sfx.click(); }
+    if (i.hit('KeyH')) { sfx.horn(); g.scare(p, 14); }
+    if (i.hit('KeyR')) this.reload();
+    this.choose();
+    this.computeAim(150);
+    this.shooting(dt);
+    const s = Math.sin(c.yaw), q = Math.cos(c.yaw), l = c.spec.L / 2;
+    this.spot.intensity = damp(this.spot.intensity, this.torch ? 260 : 0, 12, dt);
+    this.spot.position.set(p.x + s * (l - 0.1), p.y + 0.95, p.z + q * (l - 0.1));
+    this.spot.target.position.set(p.x + s * (l + 14), p.y + 0.1, p.z + q * (l + 14));
+    if (i.hit('KeyE') || i.hit('KeyG')) this.exitCar();
+  }
   private computeAim(range: number) {
     const cam = this.g.stage.cam;
     const d = cam.getWorldDirection(v3());
     // si ignora ciò che sta tra la telecamera e Leonardo
-    const o = cam.position.clone().addScaledVector(d, (this.vehicle ? 14 : this.dist) * 0.95);
+    const o = cam.position.clone().addScaledVector(d, (this.vehicle ? 14 : this.car ? this.dist * 0.9 : this.dist) * 0.95);
     const h = this.g.hitscan(o, d, range, 'a', 1.1);
     this.aimPoint.copy(h.point);
-    this.onTarget = this.g.input.touch && !!h.actor;
+    this.onTarget = this.g.input.touch && !!h.actor && h.actor.team === 'e';
+    if (!this.car || h.actor?.team === 'e') return;
+    // guidare e mirare insieme è difficile: si aggancia il nemico più vicino al mirino
+    const c = v3(), me = this.center(v3());
+    let b = 0.955;
+    for (const a of this.g.actors) {
+      if (a.team !== 'e' || a.dead) continue;
+      const k = a.center(c).clone().sub(o), l = k.length();
+      if (l > 60 || !this.g.map.col.los(me, c)) continue;
+      const q = k.divideScalar(l).dot(d);
+      if (q > b) { b = q; this.aimPoint.copy(c); }
+    }
   }
   private reload() {
     if (this.reloadT > 0 || this.mag >= save.mag(this.weapon)) return;
@@ -400,13 +527,21 @@ export class Player extends Actor {
     if (this.swim || this.cd > 0 || !(w.auto ? i.btn[0] || this.shotQueued > 0 : this.shotQueued > 0)) return;
     this.shotQueued = 0;
     if (this.mag <= 0) { sfx.empty(); this.reload(); return; }
+    const c = this.car;
+    if (c && (w.kind === 'razzo' || w.kind === 'onda')) { g.ui.toast('Arma troppo grande per il finestrino: cambia arma', 1.5); return; }
     this.ammo[this.weapon] = this.mag - 1;
     this.cd = 1 / save.rate(this.weapon);
     this.sinceShot = 0;
+    g.scare(this.pos, 32);
     this.face = this.yaw;
     this.root.rotation.y = this.face;
     this.root.position.copy(this.pos);
-    const m = this.hu.muzzle(v3());
+    const m = c ? v3() : this.hu.muzzle(v3());
+    if (c) {
+      // si spara dal finestrino dal lato del bersaglio
+      const dx = this.aimPoint.x - c.pos.x, dz = this.aimPoint.z - c.pos.z, k = -dx * Math.cos(c.yaw) + dz * Math.sin(c.yaw) > 0 ? 1 : -1;
+      m.set(c.pos.x - Math.cos(c.yaw) * k * 1.15 + Math.sin(c.yaw) * 0.3, c.pos.y + c.h * 0.8, c.pos.z + Math.sin(c.yaw) * k * 1.15 + Math.cos(c.yaw) * 0.3);
+    }
     const base = this.aimPoint.clone().sub(m);
     // bersaglio a ridosso della canna: si spara nella direzione dello sguardo
     if (base.length() < 1.2) g.stage.cam.getWorldDirection(base);
@@ -453,17 +588,22 @@ export class Player extends Actor {
       pivot = v3(this.vehicle.pos.x, this.vehicle.pos.y + 4.6, this.vehicle.pos.z);
       want = 14;
       fov = 66;
+    } else if (this.car) {
+      const c = this.car, big = c.spec.H > 1.7;
+      pivot = v3(c.pos.x, c.pos.y + (big ? 2.5 : 1.95), c.pos.z);
+      want = big ? 7.6 : 6.4;
+      fov = 62 + Math.min(14, Math.abs(c.speed) * 0.45);
     } else {
       this.shoulder = damp(this.shoulder, this.aiming ? 0.62 : 0.5, 8, dt);
       const y = this.dead ? 0.8 : this.crouched ? 1.2 : this.swim ? 1.75 : 1.62;
       pivot = v3(this.root.position.x, this.root.position.y + y, this.root.position.z);
-      const sd = Math.min(this.shoulder, g.map.col.ray(pivot.x, pivot.y, pivot.z, right.x, 0, right.z, 1) - 0.2);
+      const sd = Math.min(this.shoulder, g.map.col.ray(pivot.x, pivot.y, pivot.z, right.x, 0, right.z, 1, true) - 0.2);
       pivot.addScaledVector(right, sd);
       want = this.dead ? 5 : this.aiming ? 1.7 : 3.4;
       if (this.aiming) fov = 46;
       else if (Math.hypot(this.vel.x, this.vel.z) > 6) fov = 68;
     }
-    const hit = g.map.col.ray(pivot.x, pivot.y, pivot.z, -look.x, -look.y, -look.z, want + 0.3) - 0.3;
+    const hit = g.map.col.ray(pivot.x, pivot.y, pivot.z, -look.x, -look.y, -look.z, want + 0.3, true) - 0.3;
     let d = clamp(hit, 0.35, want);
     const gy = g.map.ground(pivot.x, pivot.z) + 0.25;
     if (look.y > 0 && pivot.y - look.y * d < gy) d = Math.max(0.35, (pivot.y - gy) / look.y);
@@ -474,6 +614,6 @@ export class Player extends Actor {
     cam.lookAt(cam.position.x + look.x, cam.position.y + look.y, cam.position.z + look.z);
     fov = g.stage.fit(fov);
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = damp(cam.fov, fov, 10, dt); cam.updateProjectionMatrix(); }
-    if (!this.vehicle && !this.dead) this.root.visible = this.dist > 0.75;
+    if (!this.vehicle && !this.car && !this.dead) this.root.visible = this.dist > 0.75;
   }
 }

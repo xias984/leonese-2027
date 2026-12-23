@@ -5,8 +5,32 @@ import { heliModel, structModel, type HeliModel, type StructKind } from './model
 import { clamp, damp, dampAng, dist2D, pick, rand, v3, type V3 } from './util';
 import { sfx } from './audio';
 
-export type Team = 'a' | 'e';
+/** Alleati, nemici, neutrali (passanti e auto qualsiasi). */
+export type Team = 'a' | 'e' | 'n';
 const _a = v3(), _b = v3();
+
+export function rayCyl(o: V3, d: V3, a: Actor, fat: number): number | null {
+  const r = a.r * fat, ox = o.x - a.pos.x, oz = o.z - a.pos.z;
+  const A = d.x * d.x + d.z * d.z, B = ox * d.x + oz * d.z, C = ox * ox + oz * oz - r * r;
+  const y0 = a.pos.y - 0.05, y1 = a.pos.y + a.h * (a.crouched ? 0.7 : 1.02);
+  let t0 = -Infinity, t1 = Infinity;
+  if (A < 1e-9) { if (C > 0) return null; }
+  else {
+    const D = B * B - A * C;
+    if (D < 0) return null;
+    const s = Math.sqrt(D);
+    t0 = (-B - s) / A;
+    t1 = (-B + s) / A;
+  }
+  if (Math.abs(d.y) < 1e-9) { if (o.y < y0 || o.y > y1) return null; }
+  else {
+    const a0 = (y0 - o.y) / d.y, a1 = (y1 - o.y) / d.y;
+    t0 = Math.max(t0, Math.min(a0, a1));
+    t1 = Math.min(t1, Math.max(a0, a1));
+  }
+  if (t1 < Math.max(0, t0)) return null;
+  return Math.max(0, t0);
+}
 
 export abstract class Actor {
   pos = v3();
@@ -27,6 +51,9 @@ export abstract class Actor {
   blip = true;
   flying = false;
   invulnerable = false;
+  /** A bordo di un'auto: non si vede e non si colpisce. */
+  hidden = false;
+  bumpT = 0;
   constructor(public g: Game, public team: Team) {}
   abstract update(dt: number): void;
   center(o: V3) {
@@ -45,6 +72,10 @@ export abstract class Actor {
     }
   }
   knock(_dir: V3, _f: number) {}
+  /** Distanza a cui un raggio lo colpisce, o null. */
+  ray(o: V3, d: V3, fat: number): number | null {
+    return rayCyl(o, d, this, fat);
+  }
   protected onDeath() {}
 }
 
@@ -84,6 +115,10 @@ export class Soldier extends Actor {
   private lastX = 0;
   private lastZ = 0;
   private stuck = 0;
+  /** Auto su cui viaggia con il capo: spara dal finestrino. */
+  riding: Actor | null = null;
+  /** Resta attorno a questo punto invece di seguire Leonardo. */
+  post: V3 | null = null;
 
   constructor(g: Game, public kind: SoldierKind, x: number, z: number, alert = true) {
     super(g, kind === 'alleato' ? 'a' : 'e');
@@ -109,7 +144,7 @@ export class Soldier extends Actor {
     let seen = false;
     const list: Actor[] = this.team === 'e' ? [g.player, ...g.actors] : g.actors;
     for (const a of list) {
-      if (a.dead || a.gone || a.team === this.team) continue;
+      if (a.dead || a.gone || a.hidden || a.team === this.team || a.team === 'n' || a === g.player.car) continue;
       let d = dist2D(a.pos, this.pos);
       if (a === g.player) d *= 0.75;
       if (this.team === 'a' && a instanceof Soldier && !a.alert) d += 25;
@@ -145,6 +180,22 @@ export class Soldier extends Actor {
       if (this.tDead > 7) this.gone = true;
       return;
     }
+    this.bumpT -= dt;
+    if (this.riding) {
+      const c = this.riding;
+      p.set(c.pos.x, c.pos.y, c.pos.z);
+      this.root.position.set(p.x, p.y + 0.15, p.z);
+      if ((this.think -= dt) <= 0) { this.think = 0.3; this.choose(); }
+      const t = this.target;
+      if (t && this.see && (this.cd -= dt) <= 0) {
+        const d = dist2D(p, t.pos);
+        if (this.burst <= 0) this.burst = Math.ceil(st.burst * rand(0.6, 1.2));
+        this.root.rotation.y = Math.atan2(t.pos.x - p.x, t.pos.z - p.z);
+        if (d < st.range) this.fire(t, d);
+        this.cd = --this.burst > 0 ? 1 / st.rate : st.pause * rand(1, 1.8);
+      }
+      return;
+    }
     if (this.passive) {
       this.hu.update(dt, 0, 0);
       this.root.position.copy(p);
@@ -158,7 +209,7 @@ export class Soldier extends Actor {
     }
     const t = this.target;
     const pl = g.player.pos;
-    const d = t ? dist2D(p, t.pos) : 1e9;
+    const d = t ? Math.max(0.01, dist2D(p, t.pos)) : 1e9;
     let mx = 0, mz = 0, sp = st.speed;
     let crouch = false;
 
@@ -191,7 +242,7 @@ export class Soldier extends Actor {
         }
       }
     } else {
-      const lead = g.player.vehicle ? 0 : 1;
+      const lead = g.player.vehicle || this.post ? 0 : 1;
       const a = this.slot + Math.sin(g.time * 0.15 + this.slot) * 0.5;
       const sx = pl.x + Math.cos(a) * 4.2, sz = pl.z + Math.sin(a) * 4.2;
       const dp = dist2D(p, pl);
@@ -210,6 +261,10 @@ export class Soldier extends Actor {
         crouch = this.strafe === 0 && d > 10;
       }
       this.hp = Math.min(this.maxHp, this.hp + dt * 4);
+    }
+    if (this.post && !this.see && dist2D(p, this.post) > 3) {
+      const l = dist2D(p, this.post);
+      mx = (this.post.x - p.x) / l; mz = (this.post.z - p.z) / l; sp *= 0.6;
     }
     // separazione tra soldati
     for (const o of g.actors) {
@@ -279,7 +334,7 @@ export class Soldier extends Actor {
     if (sp > 5.5) p *= 0.5;
     else if (sp > 2.5) p *= 0.75;
     if (t.crouched) p *= 0.6;
-    if (t === g.player) p *= g.player.vehicle ? 0.5 : 0.62;
+    if (t === g.player) p *= g.player.vehicle || g.player.car ? 0.5 : 0.62;
     const hit = Math.random() < p;
     const e = v3().copy(_b);
     if (!hit) e.add(_a.set(rand(-1, 1), rand(-0.5, 0.9), rand(-1, 1)).multiplyScalar(0.6 + d * 0.03));
@@ -307,7 +362,7 @@ export class Soldier extends Actor {
       g.fx.ring(v3(this.pos.x, 0.4, this.pos.z), 11, 0xff8040, 0.6);
       g.fx.shake = 0.7;
       sfx.shot('onda');
-      if (dist2D(g.player.pos, this.pos) < 10 && !g.player.vehicle) {
+      if (dist2D(g.player.pos, this.pos) < 10 && !g.player.vehicle && !g.player.car) {
         g.player.hurt(16 * this.mul, this.pos);
         g.player.push.set(g.player.pos.x - this.pos.x, 0, g.player.pos.z - this.pos.z).normalize().multiplyScalar(16);
       }
@@ -330,7 +385,7 @@ const SS: Record<StructKind, { hp: number; r: number; h: number; name: string; b
   blindato: { hp: 950, r: 2.2, h: 3, name: 'Blindato nemico', bounty: 1000, fire: 2.6 },
   generatore: { hp: 320, r: 1.4, h: 2.3, name: 'Generatore', bounty: 300, fire: 0 },
 };
-const BURNT = new THREE.MeshStandardMaterial({ color: 0x0d0c0b, roughness: 1 });
+export const BURNT = new THREE.MeshStandardMaterial({ color: 0x0d0c0b, roughness: 1 });
 
 export class Struct extends Actor {
   head?: THREE.Object3D;

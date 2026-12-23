@@ -12,16 +12,22 @@ const ICON = {
   arma: svg('M3 8h18v4h-8l-1 3H8l-1 5H3l2-8H3V8Z'),
   giu: svg('M5 9l7 7 7-7M5 20h14'),
   sali: svg('M12 20V5M5 12l7-7 7 7'),
+  freno: svg('M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM9 8.5h6M9 12h6M9 15.5h6'),
+  derapa: svg('M4 20c0-6 3-9 8-9h7M15 7l4 4-4 4M4 13c0-5 3-8 7-8'),
+  clacson: svg('M4 10v4h4l7 5V5L8 10H4ZM18 9c1.4 1.6 1.4 4.4 0 6'),
   scendi: svg('M12 4v15M5 12l7 7 7-7'),
 };
 /** Comandi: tap:<tasto>, hold:<tasto>, fire:<pulsante mouse>, aim (interruttore), next (arma successiva). */
-const BTNS: [cls: string, cmd: string, icon: string, label: string, where: '' | 'foot' | 'fly'][] = [
+const BTNS: [cls: string, cmd: string, icon: string, label: string, where: '' | 'foot' | 'fly' | 'drive' | 'foot drive'][] = [
   ['spara', 'fire:0', ICON.spara, 'Spara', ''],
   ['mira', 'aim', ICON.mira, 'Mira', 'foot'],
   ['salta', 'tap:Space', ICON.salta, 'Salta', 'foot'],
   ['torcia', 'tap:KeyF', ICON.torcia, 'Torcia', 'foot'],
-  ['ricarica', 'tap:KeyR', ICON.ricarica, 'Ricarica', 'foot'],
-  ['arma', 'next', ICON.arma, 'Arma', 'foot'],
+  ['ricarica', 'tap:KeyR', ICON.ricarica, 'Ricarica', 'foot drive'],
+  ['arma', 'next', ICON.arma, 'Arma', 'foot drive'],
+  ['freno', 'hold:KeyS', ICON.freno, 'Freno', 'drive'],
+  ['derapa', 'hold:Space', ICON.derapa, 'Derapa', 'drive'],
+  ['clacson', 'tap:KeyH', ICON.clacson, 'Clacson', 'drive'],
   ['giu', 'tap:KeyC', ICON.giu, 'Giù', 'foot'],
   ['sali', 'hold:KeyE', ICON.sali, 'Sali', 'fly'],
   ['scendi', 'hold:KeyQ', ICON.scendi, 'Scendi', 'fly'],
@@ -40,10 +46,11 @@ export class TouchControls {
   private knob: HTMLElement;
   private use: HTMLElement;
   private fingers = new Map<number, Finger>();
-  private flying = false;
+  private modeOn = 'foot';
 
   constructor(private g: Game, host: HTMLElement) {
     this.el = host;
+    host.dataset.mode = 'foot';
     host.innerHTML = `<div class="stick"><i></i></div>
       ${BTNS.map(([c, cmd, icon, label, w]) => `<button type="button" tabindex="-1" class="tb ${c} ${w}" data-t="${cmd}">${icon}<span>${label}</span></button>`).join('')}
       <button type="button" tabindex="-1" class="use" data-t="tap:KeyG" hidden></button>`;
@@ -138,23 +145,24 @@ export class TouchControls {
   /** Una volta per fotogramma: mostra solo i comandi utili in questo momento. */
   update() {
     const { g } = this, i = g.input, pl = g.player;
-    const show = i.touch && g.mode === 'play' && !g.paused;
+    const show = i.touch && g.mode === 'play' && !g.paused && !g.scene;
     if (this.el.hidden === show) {
       this.el.hidden = !show;
       if (!show) this.reset();
     }
     if (!show) return;
     const v = pl.vehicle;
-    if (this.flying !== !!v) {
+    const mode = v ? 'fly' : pl.car ? 'drive' : 'foot';
+    if (this.modeOn !== mode) {
       // cambiano i pulsanti sotto le dita: si riparte da comandi neutri
-      this.flying = !!v;
-      this.el.classList.toggle('flying', this.flying);
+      this.modeOn = mode;
+      this.el.dataset.mode = mode;
       i.clear();
     }
     this.el.querySelector('.mira')!.classList.toggle('active', i.btn[2]);
     this.el.querySelector('.torcia')!.classList.toggle('active', pl.torch);
     this.el.querySelector('.giu')!.classList.toggle('active', pl.crouched);
-    const label = v ? (v.altitude <= 1.2 ? 'Esci dall\'elicottero' : '') : pl.canBoard ? 'Sali sull\'elicottero' : '';
+    const label = v ? (v.altitude <= 1.2 ? 'Esci dall\'elicottero' : '') : pl.car ? 'Scendi dall\'auto' : pl.canBoard ? 'Sali sull\'elicottero' : pl.nearCar ? (pl.nearCar.driver === 'ia' ? 'Ruba l\'auto' : 'Sali in auto') : '';
     this.use.hidden = !label;
     if (this.use.textContent !== label) this.use.textContent = label;
   }

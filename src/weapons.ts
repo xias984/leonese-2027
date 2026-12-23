@@ -32,6 +32,7 @@ export const WEAPONS: WeaponDef[] = [
 ];
 export const W = Object.fromEntries(WEAPONS.map((w) => [w.id, w])) as Record<WeaponId, WeaponDef>;
 
+export type Quality = 'alta' | 'media' | 'bassa';
 interface SaveData {
   money: number;
   owned: WeaponId[];
@@ -40,10 +41,14 @@ interface SaveData {
   done: number[];
   open: boolean;
   sound: boolean;
-  quality: 'alta' | 'bassa';
+  quality: Quality;
+  /** Attività del mondo aperto già completate, per nome. */
+  side: Record<string, number>;
+  /** Prima visita al mondo aperto già raccontata. */
+  tour: boolean;
 }
 const KEY = 'leonese2027';
-const fresh = (): SaveData => ({ money: 1500, owned: ['pistola', 'fucile'], levels: {}, conquered: [], done: [], open: false, sound: true, quality: matchMedia('(pointer: coarse)').matches ? 'bassa' : 'alta' });
+const fresh = (): SaveData => ({ money: 1500, owned: ['pistola', 'fucile'], levels: {}, conquered: [], done: [], open: false, side: {}, tour: false, sound: true, quality: matchMedia('(pointer: coarse)').matches ? 'bassa' : 'alta' });
 
 class Save {
   d: SaveData = fresh();

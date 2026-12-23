@@ -62,9 +62,22 @@ export class FX {
   private rings: { m: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; t: number; dur: number; r: number; v: V3 }[] = [];
   private beam: THREE.Mesh;
   shake = 0;
+  private skids: THREE.InstancedMesh;
+  private skidI = 0;
+  /** Ombre di contatto: ancorano persone e auto al terreno anche senza ombre definite. */
+  private blobs: THREE.InstancedMesh;
 
   constructor() {
     this.group.add(this.hot.pts, this.smoke.pts);
+    const flat = (n: number, geo: THREE.BufferGeometry, m: THREE.Material) => {
+      const q = new THREE.InstancedMesh(geo, m, n);
+      q.frustumCulled = false;
+      for (let i = 0; i < n; i++) q.setMatrixAt(i, _m.makeScale(0, 0, 0));
+      this.group.add(q);
+      return q;
+    };
+    this.skids = flat(260, new THREE.PlaneGeometry(0.22, 0.75).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x050505, transparent: true, opacity: 0.5, depthWrite: false }));
+    this.blobs = flat(90, new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: softDisc(), color: 0x000000, transparent: true, opacity: 0.62, depthWrite: false }));
     const g = new THREE.BoxGeometry(1, 1, 1);
     this.tr = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 90);
     this.tr.frustumCulled = false;
@@ -87,8 +100,29 @@ export class FX {
     this.beam.visible = false;
     this.group.add(this.tr, this.flash, this.beam);
   }
-  marker(p: V3 | null) {
+  skid(x: number, y: number, z: number, yaw: number) {
+    this.skids.setMatrixAt(this.skidI, _m.makeRotationY(yaw).setPosition(x, y + 0.012, z));
+    this.skidI = (this.skidI + 1) % 260;
+    this.skids.instanceMatrix.needsUpdate = true;
+  }
+  shade(list: { x: number; y: number; z: number; w: number; l: number; yaw: number }[]) {
+    const n = Math.min(90, list.length);
+    for (let i = 0; i < n; i++) {
+      const b = list[i];
+      this.blobs.setMatrixAt(i, _m.compose(_v.set(b.x, b.y + 0.025, b.z), _q.setFromAxisAngle(_up, b.yaw), _s.set(b.w, 1, b.l)));
+    }
+    this.blobs.count = n;
+    this.blobs.instanceMatrix.needsUpdate = true;
+  }
+  /** La colonna di luce si dirada quando ci si arriva sotto, per non coprire la vista. */
+  fade(eye: V3) {
+    if (this.beam.visible) (this.beam.material as THREE.MeshBasicMaterial).opacity = (this.beam.scale.x > 2 ? 0.55 : 1) * (0.03 + 0.17 * Math.min(1, Math.max(0, Math.hypot(eye.x - this.beam.position.x, eye.z - this.beam.position.z) - 6) / 30));
+  }
+  marker(p: V3 | null, color = 0xffc23c, r = 1) {
     this.beam.visible = !!p;
+    (this.beam.material as THREE.MeshBasicMaterial).color.set(color);
+    ((this.beam.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).color.set(color);
+    this.beam.scale.set(r, 1, r);
     if (p) this.beam.position.set(p.x, p.y + 30, p.z);
   }
   tracer(a: V3, b: V3, color = 0xffd08a, w = 0.022, m = 0.07) {
@@ -188,6 +222,9 @@ export class FX {
     this.smoke.clear();
     this.trs.forEach((t) => (t.t = 0));
     this.marker(null);
+    for (let i = 0; i < 260; i++) this.skids.setMatrixAt(i, _m.makeScale(0, 0, 0));
+    this.skids.instanceMatrix.needsUpdate = true;
+    this.blobs.count = 0;
   }
 }
-const _m = new THREE.Matrix4(), _c = new THREE.Color(), _q = new THREE.Quaternion(), _v = v3(), _s = v3(), _z = v3(0, 0, 1);
+const _m = new THREE.Matrix4(), _c = new THREE.Color(), _q = new THREE.Quaternion(), _v = v3(), _s = v3(), _z = v3(0, 0, 1), _up = v3(0, 1, 0);

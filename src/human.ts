@@ -12,13 +12,16 @@ export interface Outfit {
   pants: number;
   boots: number;
   vest?: number;
-  head: 'capelli' | 'casco' | 'basco' | 'berretto' | 'cappuccio';
+  head: 'capelli' | 'casco' | 'basco' | 'berretto' | 'cappuccio' | 'cappello' | 'coda' | 'visiera';
   headColor?: number;
   scarf?: number;
   band?: number;
   goggles?: number;
   mask?: number;
   coat?: boolean;
+  beard?: boolean;
+  /** Abito elegante: camicia chiara e cravatta. */
+  tie?: number;
   bulk?: number;
   scale?: number;
 }
@@ -32,6 +35,15 @@ export const OUTFITS = {
   corridore: { ...base, id: 'run', top: 0x3d3d46, trim: 0x26262c, pants: 0x303238, head: 'cappuccio', headColor: 0x1d1d22, goggles: 0xff3a20, mask: 0x0e0e10 } as Outfit,
   pesante: { ...base, id: 'heavy', top: 0x4a4038, trim: 0x2f2924, pants: 0x2b2723, head: 'casco', headColor: 0x35302b, vest: 0x5c5044, goggles: 0xffa020, mask: 0x1a1613, bulk: 1.3, scale: 1.12 } as Outfit,
   comandante: { ...base, id: 'cmd', hair: 0x8c8780, top: 0x2a1b1d, trim: 0xb58a35, pants: 0x1b1b1f, head: 'berretto', headColor: 0x2a1b1d, vest: 0x15161a, coat: true, bulk: 1.15, scale: 1.12, goggles: 0xff3a20 } as Outfit,
+  tano: { ...base, id: 'tano', skin: 0xb98463, hair: 0xb9b5ac, top: 0x23242a, trim: 0x34363e, pants: 0x1f2026, head: 'cappello', headColor: 0x1b1c20, coat: true, beard: true, tie: 0x7c1c1c } as Outfit,
+  nico: { ...base, id: 'nico', skin: 0xc99270, hair: 0x4a2c18, top: 0x8f2a22, trim: 0xd9d3c4, pants: 0x35445c, head: 'visiera', headColor: 0x22262c } as Outfit,
+  mara: { ...base, id: 'mara', skin: 0xb77e5c, hair: 0x5a2517, top: 0x3d566e, trim: 0xc98a2c, pants: 0x3d566e, head: 'coda', band: 0xc98a2c } as Outfit,
+  rocco: { ...base, id: 'rocco', skin: 0x7d5238, top: 0x4c5238, trim: 0x33382a, pants: 0x3a3c33, head: 'visiera', headColor: 0x39402c, vest: 0x2b2e25, beard: true, bulk: 1.2, scale: 1.06 } as Outfit,
+  contabile: { ...base, id: 'conta', skin: 0xd0a184, hair: 0x2a2320, top: 0x6b6f76, trim: 0x50545b, pants: 0x5a5e65, head: 'capelli', coat: true, tie: 0x2c5a48 } as Outfit,
+  civile1: { ...base, id: 'civ1', skin: 0xc99270, hair: 0x2b1d14, top: 0x4c6b58, trim: 0x36503f, pants: 0x3b4254, head: 'capelli' } as Outfit,
+  civile2: { ...base, id: 'civ2', skin: 0xb77e5c, hair: 0x6b4a25, top: 0xb59a6a, trim: 0x8a744c, pants: 0x4a4038, head: 'coda' } as Outfit,
+  civile3: { ...base, id: 'civ3', skin: 0x7d5238, top: 0x37465e, trim: 0x28344a, pants: 0x26282c, head: 'visiera', headColor: 0x7a2a22 } as Outfit,
+  civile4: { ...base, id: 'civ4', skin: 0xd0a184, hair: 0xa8a49a, top: 0x7a6a5c, trim: 0x5c4f44, pants: 0x50504c, head: 'cappello', headColor: 0x4c443a, coat: true } as Outfit,
   barone: { ...base, id: 'baron', skin: 0xb07a58, hair: 0x0c0a09, top: 0xd9d3c4, trim: 0xb58a35, pants: 0xcfc8b8, boots: 0x3a2412, head: 'capelli', scarf: 0xb58a35, goggles: 0x35e4ff, vest: 0x7d1d18, coat: true, bulk: 1.35, scale: 1.2 } as Outfit,
 };
 
@@ -40,51 +52,55 @@ function part(o: Outfit, name: string): THREE.Group {
   return cached(`h:${o.id}:${name}`, (s) => {
     switch (name) {
       case 'pelvis':
-        s.rbox('matte', o.pants, 0.33 * k, 0.22, 0.22 * k, 0, 0, 0, 0.08);
-        s.box('matte', 0x17130f, 0.35 * k, 0.055, 0.235 * k, 0, 0.1, 0);
+        s.rbox('cloth', o.pants, 0.33 * k, 0.22, 0.22 * k, 0, 0, 0, 0.08);
+        s.box('cloth', 0x17130f, 0.35 * k, 0.055, 0.235 * k, 0, 0.1, 0);
         s.box('metal', 0xa08a52, 0.06, 0.045, 0.01, 0, 0.1, 0.12 * k);
-        if (o.vest) for (const x of [-0.18, 0.18]) s.rbox('matte', o.vest, 0.06, 0.13, 0.12, x * k, 0.03, 0.02, 0.02);
+        if (o.vest) for (const x of [-0.18, 0.18]) s.rbox('cloth', o.vest, 0.06, 0.13, 0.12, x * k, 0.03, 0.02, 0.02);
         if (o.coat)
           for (const x of [-1, 1]) {
-            s.box('matte', o.top, 0.17 * k, 0.5, 0.03, x * 0.09 * k, -0.17, -0.135 * k, [0.1, 0, 0]);
-            s.box('matte', o.top, 0.03, 0.44, 0.2 * k, x * 0.19 * k, -0.14, -0.03, [0, 0, x * 0.1]);
+            s.box('cloth', o.top, 0.17 * k, 0.5, 0.03, x * 0.09 * k, -0.17, -0.135 * k, [0.1, 0, 0]);
+            s.box('cloth', o.top, 0.03, 0.44, 0.2 * k, x * 0.19 * k, -0.14, -0.03, [0, 0, x * 0.1]);
           }
         break;
       case 'thigh':
-        s.cap('matte', o.pants, 0.088 * (0.5 + k / 2), 0.29, 0, -0.21, 0);
-        if (o.bulk) s.rbox('matte', o.trim, 0.17, 0.24, 0.08, 0, -0.2, 0.07, 0.03);
+        s.cap('cloth', o.pants, 0.088 * (0.5 + k / 2), 0.29, 0, -0.21, 0);
+        if (o.bulk) s.rbox('cloth', o.trim, 0.17, 0.24, 0.08, 0, -0.2, 0.07, 0.03);
         break;
       case 'shin':
-        s.cap('matte', o.pants, 0.07 * (0.5 + k / 2), 0.26, 0, -0.17, 0);
-        s.cap('matte', o.boots, 0.076, 0.13, 0, -0.3, 0);
-        s.rbox('matte', o.boots, 0.115, 0.1, 0.28, 0, -0.41, 0.055, 0.04);
-        s.box('matte', 0x090807, 0.12, 0.03, 0.29, 0, -0.455, 0.055);
-        s.rbox('matte', o.trim, 0.13, 0.13, 0.07, 0, 0, 0.055, 0.03);
+        s.cap('cloth', o.pants, 0.07 * (0.5 + k / 2), 0.26, 0, -0.17, 0);
+        s.cap('cloth', o.boots, 0.076, 0.13, 0, -0.3, 0);
+        s.rbox('cloth', o.boots, 0.115, 0.1, 0.28, 0, -0.41, 0.055, 0.04);
+        s.box('cloth', 0x090807, 0.12, 0.03, 0.29, 0, -0.455, 0.055);
+        s.rbox('cloth', o.trim, 0.13, 0.13, 0.07, 0, 0, 0.055, 0.03);
         break;
       case 'torso': {
-        s.rbox('matte', o.top, 0.35 * k, 0.32, 0.22 * k, 0, 0.17, 0, 0.09);
-        s.rbox('matte', o.top, 0.42 * k, 0.3, 0.26 * k, 0, 0.38, 0, 0.11);
+        s.rbox('cloth', o.top, 0.35 * k, 0.32, 0.22 * k, 0, 0.17, 0, 0.09);
+        s.rbox('cloth', o.top, 0.42 * k, 0.3, 0.26 * k, 0, 0.38, 0, 0.11);
         s.cyl('skin', o.skin, 0.058, 0.068, 0.13, 0, 0.57, 0);
-        for (const x of [-1, 1]) s.sph('matte', o.top, 0.078 * (0.4 + k * 0.6), x * 0.2 * k, 0.455, 0);
+        for (const x of [-1, 1]) s.sph('cloth', o.top, 0.078 * (0.4 + k * 0.6), x * 0.2 * k, 0.455, 0);
         if (o.vest) {
-          s.rbox('matte', o.vest, 0.37 * k, 0.36, 0.3 * k, 0, 0.31, 0.005, 0.07);
-          for (const x of [-0.11, 0, 0.11]) s.rbox('matte', o.trim, 0.085, 0.13, 0.06, x * k, 0.2, 0.155 * k, 0.015);
-          for (const x of [-0.12, 0.12]) s.box('matte', o.vest, 0.055, 0.05, 0.3 * k, x * k, 0.5, 0);
+          s.rbox('cloth', o.vest, 0.37 * k, 0.36, 0.3 * k, 0, 0.31, 0.005, 0.07);
+          for (const x of [-0.11, 0, 0.11]) s.rbox('cloth', o.trim, 0.085, 0.13, 0.06, x * k, 0.2, 0.155 * k, 0.015);
+          for (const x of [-0.12, 0.12]) s.box('cloth', o.vest, 0.055, 0.05, 0.3 * k, x * k, 0.5, 0);
         }
         if (o.coat) {
           for (const x of [-1, 1]) {
-            s.box('matte', o.trim, 0.09, 0.24, 0.02, x * 0.1, 0.42, 0.152 * k, [-0.05, 0, x * 0.35]);
+            s.box('cloth', o.trim, 0.09, 0.24, 0.02, x * 0.1, 0.42, 0.152 * k, [-0.05, 0, x * 0.35]);
             s.box('metal', o.trim, 0.1, 0.025, 0.12, x * 0.2 * k, 0.535, 0, [0, 0, -x * 0.3]);
           }
-          s.box('matte', o.top, 0.3 * k, 0.1, 0.06, 0, 0.56, -0.1 * k, [0.25, 0, 0]);
+          s.box('cloth', o.top, 0.3 * k, 0.1, 0.06, 0, 0.56, -0.1 * k, [0.25, 0, 0]);
         }
-        if (!o.coat) {
-          s.rbox('matte', o.trim, 0.27, 0.34, 0.13, 0, 0.32, -0.2 * k, 0.04);
-          s.cyl('matte', o.vest ?? o.trim, 0.05, 0.05, 0.3, 0, 0.53, -0.2 * k, [0, 0, Math.PI / 2]);
+        if (o.tie !== undefined) {
+          s.box('cloth', 0xd8d4c8, 0.13, 0.26, 0.02, 0, 0.42, 0.13 * k, [-0.06, 0, 0]);
+          s.box('cloth', o.tie, 0.04, 0.25, 0.02, 0, 0.4, 0.143 * k, [-0.06, 0, 0]);
+        }
+        if (!o.coat && o.vest) {
+          s.rbox('cloth', o.trim, 0.27, 0.34, 0.13, 0, 0.32, -0.2 * k, 0.04);
+          s.cyl('cloth', o.vest, 0.05, 0.05, 0.3, 0, 0.53, -0.2 * k, [0, 0, Math.PI / 2]);
         }
         if (o.scarf) {
-          s.add('matte', new THREE.TorusGeometry(0.088, 0.04, 8, 16), o.scarf, { p: [0, 0.55, 0.012], r: [Math.PI / 2 - 0.15, 0, 0] });
-          s.box('matte', o.scarf, 0.09, 0.24, 0.03, 0.05, 0.43, 0.165 * k, [-0.1, 0, 0.12]);
+          s.add('cloth', new THREE.TorusGeometry(0.088, 0.04, 8, 16), o.scarf, { p: [0, 0.55, 0.012], r: [Math.PI / 2 - 0.15, 0, 0] });
+          s.box('cloth', o.scarf, 0.09, 0.24, 0.03, 0.05, 0.43, 0.165 * k, [-0.1, 0, 0.12]);
         }
         break;
       }
@@ -96,48 +112,63 @@ function part(o: Outfit, name: string): THREE.Group {
           s.sph('skin', o.skin, 0.024, x * 0.1, 0.12, 0, [0.5, 1.2, 0.9], 8);
           s.sph('gloss', 0xe6e2da, 0.0145, x * 0.038, 0.142, 0.099, [1, 0.62, 0.6], 8);
           s.sph('gloss', 0x1a100a, 0.008, x * 0.038, 0.142, 0.107, undefined, 6);
-          s.box('matte', o.hair, 0.04, 0.01, 0.014, x * 0.038, 0.166, 0.106, [0, x * 0.2, -x * 0.12]);
+          s.box('cloth', o.hair, 0.04, 0.01, 0.014, x * 0.038, 0.166, 0.106, [0, x * 0.2, -x * 0.12]);
         }
         s.box('skin', 0x8a5545, 0.048, 0.009, 0.01, 0, 0.066, 0.099);
-        if (o.id === 'leo' || o.id === 'baron') s.rbox('matte', o.hair, 0.128, 0.065, 0.12, 0, 0.032, 0.028, 0.03);
-        if (o.mask !== undefined) s.sph('matte', o.mask, 0.12, 0, 0.075, 0.012, [0.88, 0.72, 1], 14);
+        if (o.id === 'leo' || o.id === 'baron' || o.beard) s.rbox('cloth', o.hair, 0.128, 0.065, 0.12, 0, 0.032, 0.028, 0.03);
+        if (o.mask !== undefined) s.sph('cloth', o.mask, 0.12, 0, 0.075, 0.012, [0.88, 0.72, 1], 14);
         if (o.head === 'capelli') {
-          s.sph('matte', o.hair, 0.12, 0, 0.165, -0.018, [0.92, 0.95, 1.02], 16);
-          s.sph('matte', o.hair, 0.09, 0.02, 0.232, 0.035, [1.05, 0.5, 0.95], 12);
-          s.rbox('matte', o.hair, 0.18, 0.11, 0.09, 0, 0.09, -0.07, 0.04);
+          s.sph('cloth', o.hair, 0.12, 0, 0.165, -0.018, [0.92, 0.95, 1.02], 16);
+          s.sph('cloth', o.hair, 0.09, 0.02, 0.232, 0.035, [1.05, 0.5, 0.95], 12);
+          s.rbox('cloth', o.hair, 0.18, 0.11, 0.09, 0, 0.09, -0.07, 0.04);
         } else if (o.head === 'casco') {
-          s.add('matte', new THREE.SphereGeometry(0.142, 18, 10, 0, 6.283, 0, 1.7), o.headColor!, { p: [0, 0.155, -0.005], s: [0.95, 0.96, 1.08] });
-          s.box('matte', 0x14161a, 0.2, 0.02, 0.05, 0, 0.17, 0.145);
-          for (const x of [-1, 1]) s.box('matte', 0x14161a, 0.02, 0.12, 0.03, x * 0.105, 0.09, 0.02);
+          s.add('cloth', new THREE.SphereGeometry(0.142, 18, 10, 0, 6.283, 0, 1.7), o.headColor!, { p: [0, 0.155, -0.005], s: [0.95, 0.96, 1.08] });
+          s.box('cloth', 0x14161a, 0.2, 0.02, 0.05, 0, 0.17, 0.145);
+          for (const x of [-1, 1]) s.box('cloth', 0x14161a, 0.02, 0.12, 0.03, x * 0.105, 0.09, 0.02);
         } else if (o.head === 'basco') {
-          s.sph('matte', o.hair, 0.115, 0, 0.14, -0.02, [0.92, 0.95, 1], 14);
-          s.sph('matte', o.headColor!, 0.145, 0.025, 0.225, -0.005, [1, 0.38, 1], 16);
+          s.sph('cloth', o.hair, 0.115, 0, 0.14, -0.02, [0.92, 0.95, 1], 14);
+          s.sph('cloth', o.headColor!, 0.145, 0.025, 0.225, -0.005, [1, 0.38, 1], 16);
           s.box('metal', 0xd2a83c, 0.03, 0.035, 0.012, -0.05, 0.215, 0.13);
+        } else if (o.head === 'cappello') {
+          // borsalino: cupola, nastro e falda larga
+          s.sph('cloth', o.hair, 0.117, 0, 0.13, -0.02, [0.92, 0.95, 1], 14);
+          s.cyl('cloth', o.headColor!, 0.095, 0.122, 0.12, 0, 0.27, -0.005, [0.06, 0, 0], 18);
+          s.cyl('cloth', 0x6e1d1a, 0.1225, 0.1235, 0.035, 0, 0.225, -0.003, [0.06, 0, 0], 18);
+          s.cyl('cloth', o.headColor!, 0.2, 0.205, 0.014, 0, 0.205, 0, [0.09, 0, 0], 24);
+        } else if (o.head === 'coda') {
+          s.sph('cloth', o.hair, 0.121, 0, 0.16, -0.02, [0.94, 0.98, 1.02], 16);
+          s.sph('cloth', o.hair, 0.075, 0, 0.215, 0.05, [1.3, 0.5, 0.8], 10);
+          s.cap('cloth', o.hair, 0.038, 0.17, 0, 0.08, -0.17, [0.25, 0, 0]);
+          s.cyl('cloth', 0xc98a2c, 0.034, 0.034, 0.03, 0, 0.17, -0.135, [1.2, 0, 0]);
+        } else if (o.head === 'visiera') {
+          s.sph('cloth', o.hair, 0.117, 0, 0.125, -0.02, [0.92, 0.92, 1], 14);
+          s.add('cloth', new THREE.SphereGeometry(0.13, 18, 9, 0, 6.283, 0, 1.5), o.headColor!, { p: [0, 0.165, -0.008], s: [0.95, 0.86, 1.04] });
+          s.rbox('cloth', o.headColor!, 0.17, 0.016, 0.12, 0, 0.185, 0.155, 0.007, [0.14, 0, 0]);
         } else if (o.head === 'berretto') {
-          s.sph('matte', o.hair, 0.117, 0, 0.13, -0.02, [0.92, 0.95, 1], 14);
-          s.cyl('matte', o.headColor!, 0.165, 0.12, 0.08, 0, 0.255, -0.005, [0.1, 0, 0], 20);
+          s.sph('cloth', o.hair, 0.117, 0, 0.13, -0.02, [0.92, 0.95, 1], 14);
+          s.cyl('cloth', o.headColor!, 0.165, 0.12, 0.08, 0, 0.255, -0.005, [0.1, 0, 0], 20);
           s.cyl('metal', 0xb58a35, 0.121, 0.121, 0.03, 0, 0.21, 0, undefined, 20);
           s.box('gloss', 0x0c0c0e, 0.16, 0.012, 0.09, 0, 0.198, 0.135, [0.3, 0, 0]);
           s.sph('metal', 0xd2a83c, 0.025, 0, 0.255, 0.135);
         } else {
-          s.sph('matte', o.headColor!, 0.142, 0, 0.14, -0.025, [0.95, 1.12, 1.02], 16);
-          s.cyl('matte', o.headColor!, 0.09, 0.14, 0.1, 0, 0, -0.02);
+          s.sph('cloth', o.headColor!, 0.142, 0, 0.14, -0.025, [0.95, 1.12, 1.02], 16);
+          s.cyl('cloth', o.headColor!, 0.09, 0.14, 0.1, 0, 0, -0.02);
         }
         if (o.goggles !== undefined) {
-          s.rbox('matte', 0x101113, 0.17, 0.055, 0.06, 0, 0.142, 0.092, 0.02);
+          s.rbox('cloth', 0x101113, 0.17, 0.055, 0.06, 0, 0.142, 0.092, 0.02);
           for (const x of [-1, 1]) s.box('glow', o.goggles, 0.055, 0.026, 0.01, x * 0.042, 0.142, 0.124, undefined, 2.6);
         }
         break;
       }
       case 'upper':
-        s.cap('matte', o.top, 0.057 * (0.4 + k * 0.6), 0.2, 0, -0.13, 0);
-        if (o.band) s.cyl('matte', o.band, 0.063, 0.063, 0.075, 0, -0.13, 0);
-        if (o.bulk) s.rbox('matte', o.trim, 0.17, 0.15, 0.19, 0, -0.03, 0, 0.05);
+        s.cap('cloth', o.top, 0.057 * (0.4 + k * 0.6), 0.2, 0, -0.13, 0);
+        if (o.band) s.cyl('cloth', o.band, 0.063, 0.063, 0.075, 0, -0.13, 0);
+        if (o.bulk) s.rbox('cloth', o.trim, 0.17, 0.15, 0.19, 0, -0.03, 0, 0.05);
         break;
       case 'lower':
-        s.cap('matte', o.top, 0.053 * (0.4 + k * 0.6), 0.17, 0, -0.11, 0);
-        s.cyl('matte', o.trim, 0.056, 0.056, 0.05, 0, -0.2, 0);
-        s.rbox('matte', 0x151312, 0.07, 0.1, 0.085, 0, -0.27, 0.01, 0.03);
+        s.cap('cloth', o.top, 0.053 * (0.4 + k * 0.6), 0.17, 0, -0.11, 0);
+        s.cyl('cloth', o.trim, 0.056, 0.056, 0.05, 0, -0.2, 0);
+        s.rbox('cloth', 0x151312, 0.07, 0.1, 0.085, 0, -0.27, 0.01, 0.03);
         break;
     }
   });
@@ -168,6 +199,10 @@ export class Human {
   private fall = Math.random() > 0.5 ? 1 : -1;
   private gunLen = 0.7;
   private twoHand = true;
+  private armed = false;
+  private talk = 0;
+  private lookX = 0;
+  private still = Math.random() * 9;
 
   constructor(public o: Outfit, gun?: WeaponId | 'rpg') {
     const k = o.bulk ?? 1;
@@ -203,6 +238,7 @@ export class Human {
     if (gun) this.setGun(gun);
   }
   setGun(g: WeaponId | 'rpg') {
+    this.armed = true;
     this.gunMount.clear();
     this.gunMount.add(gunModel(g));
     this.gunLen = GUN_LEN[g];
@@ -229,7 +265,7 @@ export class Human {
     a.l.quaternion.copy(_q1.invert()).multiply(_q2.setFromUnitVectors(DOWN, _p));
   }
   /** fwd/side: velocità locale in m/s. */
-  update(dt: number, fwd: number, side: number, opt: { aiming?: boolean; pitch?: number; crouch?: boolean; air?: boolean; swim?: boolean; dead?: boolean } = {}) {
+  update(dt: number, fwd: number, side: number, opt: { aiming?: boolean; pitch?: number; crouch?: boolean; air?: boolean; swim?: boolean; dead?: boolean; talk?: boolean; panic?: boolean } = {}) {
     if (opt.dead) {
       this.dead = Math.min(1, this.dead + dt * 2.2);
       const e = 1 - Math.pow(1 - this.dead, 3);
@@ -240,6 +276,8 @@ export class Human {
       return;
     }
     const sp = Math.hypot(fwd, side);
+    this.still += dt;
+    this.talk = damp(this.talk, opt.talk ? 1 : 0, 6, dt);
     this.aim = damp(this.aim, opt.aiming ? 1 : 0, 14, dt);
     this.crouch = damp(this.crouch, opt.crouch ? 1 : 0, 9, dt);
     this.recoil = damp(this.recoil, 0, 13, dt);
@@ -257,12 +295,36 @@ export class Human {
       l.t.rotation.set(th * (1 - Math.abs(strafe) * 0.4), 0, -strafe * Math.sin(p) * 0.3);
       l.s.rotation.x = kn;
     });
+    if (sp < 0.2 && !opt.crouch && !opt.air) {
+      // peso su una gamba: chi sta fermo non è mai immobile
+      const w = Math.sin(this.still * 0.5) * 0.05;
+      this.legs[0].t.rotation.z = -0.05 - w;
+      this.legs[1].t.rotation.z = 0.05 - w;
+      this.pelvis.position.x = w * 0.45;
+    } else this.pelvis.position.x = 0;
     const bob = sp > 0.2 ? Math.abs(Math.sin(ph)) * 0.05 * (0.4 + run) : Math.sin(ph) * 0.006;
     this.pelvis.position.y = 0.95 - this.crouch * 0.36 - run * 0.03 + bob;
-    this.pelvis.rotation.y = Math.sin(ph) * amp * 0.12;
+    this.pelvis.rotation.y = Math.sin(ph) * amp * 0.16;
+    this.pelvis.rotation.z = Math.cos(ph) * amp * 0.045 - strafe * 0.05;
     const pitch = opt.pitch ?? 0;
-    this.torso.rotation.set(lerp(run * 0.24 * dir, -pitch * 0.75, this.aim) + this.crouch * 0.18, -this.pelvis.rotation.y * 1.6 + this.aim * 0.12, 0);
-    this.head.rotation.set(lerp(-run * 0.15, -pitch * 0.25, this.aim), -this.aim * 0.1, 0);
+    this.torso.rotation.set(lerp(run * 0.24 * dir, -pitch * 0.75, this.aim) + this.crouch * 0.18, -this.pelvis.rotation.y * 1.9 + this.aim * 0.12, -this.pelvis.rotation.z * 1.3 + Math.sin(this.still * 0.5) * 0.012);
+    // sguardo che vaga, cenni del capo quando parla
+    this.lookX = damp(this.lookX, sp < 0.3 && !this.talk ? Math.sin(this.still * 0.37) * Math.sin(this.still * 0.23) * 0.5 : 0, 3, dt);
+    const nod = Math.sin(this.still * 7.3) * 0.05 + Math.sin(this.still * 3.1) * 0.05;
+    this.head.rotation.set(lerp(-run * 0.15, -pitch * 0.25, this.aim) + nod * this.talk, (this.lookX + Math.sin(this.still * 2.2) * 0.08 * this.talk) * (1 - this.aim) - this.aim * 0.1, Math.sin(this.still * 1.7) * 0.05 * this.talk);
+    if (!this.armed) {
+      // mani libere: braccia che oscillano, gesti all'italiana mentre parla
+      for (const i of [0, 1]) {
+        const sd = i ? 1 : -1, sw = Math.sin(ph + (i ? 0 : Math.PI)) * amp, tk = this.talk * (i ? 1 : 0.55), q = this.still * (i ? 5.1 : 4.3);
+        const t = _t.set(sd * (0.27 + 0.02 * k0(this.o)), -0.06 + run * 0.12 + Math.abs(sw) * 0.05, 0.05 + sw * 0.32 + run * 0.08);
+        t.x += (sd * (0.2 + Math.sin(q) * 0.05) - t.x) * tk;
+        t.y += (0.24 + Math.sin(q * 1.3) * 0.08 - t.y) * tk;
+        t.z += (0.32 + Math.cos(q) * 0.05 - t.z) * tk;
+        if (opt.panic) t.set(sd * 0.2, 0.75, 0.12 + Math.sin(ph * 2 + i) * 0.06);
+        this.reach(i, t);
+      }
+      return;
+    }
     // arma
     const g = this.gunMount, a = this.aim, rc = this.recoil;
     const sway = Math.sin(ph) * 0.025 * (amp + 0.1) * (1 - a);
@@ -281,3 +343,4 @@ export class Human {
   }
 }
 const _t = v3();
+const k0 = (o: Outfit) => o.bulk ?? 1;

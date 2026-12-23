@@ -2,14 +2,24 @@
 import { Stage, ENVS } from './env';
 import { FX } from './fx';
 import { Input } from './input';
-import { buildArena, buildCity, type GameMap } from './maps';
-import { Actor, EnemyHeli, Soldier, Struct, type SoldierKind, type Team } from './actors';
+import { buildArena, buildCity, setSignals, type GameMap } from './maps';
+import { Actor, EnemyHeli, Soldier, Struct, rayCyl, type SoldierKind, type Team } from './actors';
+import { Car } from './car';
+import { Civil } from './civil';
+import { paintFor, type CarKind } from './carmodels';
+import { Scene, type SceneSpec } from './scene';
+import { LANE, RC } from './roads';
 import { Heli, Player } from './player';
 import { pickupModel, type StructKind } from './models';
 import { UI } from './ui';
 import { sfx } from './audio';
 import { save } from './weapons';
 import { MISSIONS, conquest, openWorld, type Script } from './missions';
+import type { Place } from './activities';
+import { CAST, type Who } from './scene';
+import { Human } from './human';
+import { propModel, type PropKind } from './models';
+import { textTexture } from './textures';
 import type { Country } from './countries';
 import { cached, damp, disposeTree, dist2D, rand, v3, type V3 } from './util';
 import { Intro } from './intro';
@@ -33,6 +43,27 @@ export class Game {
   private picks: Pickup[] = [];
   private timers: { t: number; f: () => void }[] = [];
   private script: Script | null = null;
+  /** Tutti i veicoli, estratti dagli attori a ogni fotogramma. */
+  cars: Car[] = [];
+  scene: Scene | null = null;
+  /** Auto in circolazione e passanti desiderati attorno a Leonardo. */
+  traffic = 0;
+  crowd = 0;
+  /** Corrente elettrica in città: semafori accesi. */
+  power = true;
+  /** Punti di interesse mostrati su radar e mappa. */
+  places: Place[] = [];
+  private props: THREE.Object3D[] = [];
+  private npcs: Human[] = [];
+  /** Compiti paralleli allo script: girano a ogni fotogramma finché non restituiscono true. */
+  private tasks: (() => boolean)[] = [];
+  /** Attività in corso nel mondo aperto e richiesta di abbandono dal menu di pausa. */
+  busy = false;
+  quit = false;
+  /** Si sta riprovando: le scenette iniziali non si ripetono. */
+  retry = false;
+  private lifeT = 0;
+  private tipCar = false;
   mode: 'menu' | 'intro' | 'play' | 'end' = 'menu';
   paused = false;
   session: Session | null = null;
@@ -56,8 +87,8 @@ export class Game {
     this.player = new Player(this);
     this.stage.scene.add(this.fx.group);
     this.stage.quality(save.d.quality);
-    this.input.onUnlock = () => { if (!this.input.touch && this.mode === 'play' && !this.paused) this.ui.pause(); };
-    const away = () => { if (this.mode === 'play' && !this.paused) this.ui.pause(); };
+    this.input.onUnlock = () => { if (this.scene) this.input.tap('Escape'); else if (!this.input.touch && this.mode === 'play' && !this.paused) this.ui.pause(); };
+    const away = () => { if (!this.scene && this.mode === 'play' && !this.paused) this.ui.pause(); };
     addEventListener('blur', () => { if (!this.input.touch) away(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) away(); });
     this.toMenu();
@@ -81,13 +112,33 @@ export class Game {
     this.map = kind === 'citta' ? buildCity() : buildArena();
     this.stage.scene.add(this.map.group);
     this.stage.apply(ENVS[env], this.map);
+    this.power = env !== 'blackout';
+    for (const p of this.map.parks) this.add(new Car(this, p.kind, p.x, p.z, p.yaw, p.color).park());
+    this.cars = this.actors.slice() as Car[];
+    setSignals(this.map, 0, this.power);
+  }
+  /** Cambia luce e meteo senza ricaricare la città. */
+  mood(env: string) {
+    this.stage.apply(ENVS[env], this.map);
+    this.power = env !== 'blackout';
   }
   private clear() {
     for (const a of this.actors) this.stage.scene.remove(a.root);
     for (const p of this.projs) this.stage.scene.remove(p.m);
     for (const p of this.picks) this.stage.scene.remove(p.m);
     if (this.heli) this.stage.scene.remove(this.heli.m.root);
+    this.scene?.end();
+    this.scene = null;
     this.actors = [];
+    this.cars = [];
+    this.places = [];
+    for (const p of this.props) this.stage.scene.remove(p);
+    this.props = [];
+    this.npcs = [];
+    this.tasks = [];
+    this.busy = this.quit = false;
+    this.traffic = this.crowd = 0;
+    sfx.engine(false);
     this.projs = [];
     this.picks = [];
     this.timers = [];
@@ -125,7 +176,8 @@ export class Game {
       this.start({ type: 'mission', n: 0 });
     });
   }
-  start(s: Session, cp = 0) {
+  start(s: Session, cp = 0, retry = false) {
+    this.retry = retry;
     this.session = s;
     this.checkpoint = cp;
     this.intro?.dispose();
@@ -144,16 +196,17 @@ export class Game {
       this.godT = 2.5;
       this.input.clear();
       this.script.next();
-      this.player.camera(1);
+      if (!this.scene) this.player.camera(1);
       this.ui.loading(false);
       this.ui.hud(true);
+      if (this.scene) this.ui.talking(true);
       const t = m ? [`Missione ${s.type === 'mission' ? s.n + 1 : ''}`, m.title] : s.type === 'conquest' ? ['Conquista mondiale', s.c.name] : ['Mondo aperto', 'Leonese'];
       this.ui.title(t[0], t[1]);
       this.input.lock();
     }, 60);
   }
   restart() {
-    if (this.session) this.start(this.session, this.checkpoint);
+    if (this.session) this.start(this.session, this.checkpoint, true);
   }
 
   // ---------- creazione ----------
@@ -213,8 +266,154 @@ export class Game {
   }
   left(tag: string) {
     let n = 0;
-    for (const a of this.actors) if (a.tag === tag && !a.dead) n++;
+    for (const a of this.actors) if (a.tag === tag && a.team === 'e' && !a.dead) n++;
     return n;
+  }
+  /** Auto creata da una missione: non sparisce con il traffico. */
+  car(kind: CarKind, x: number, z: number, yaw: number, color = paintFor(kind, Math.random()), tag = '') {
+    // libera il posto
+    for (const c of this.actors) if (c instanceof Car && c !== this.player.car && Math.hypot(c.pos.x - x, c.pos.z - z) < 5.5) { c.wake(); c.gone = true; this.stage.scene.remove(c.root); this.actors.splice(this.actors.indexOf(c), 1); }
+    const c = this.add(new Car(this, kind, x, z, yaw, color));
+    c.wake();
+    c.keep = true;
+    c.tag = tag;
+    return c;
+  }
+  /** Oggetto di scena senza collisioni: casse, fusibili, borse. */
+  prop(k: PropKind, x: number, z: number, y = 0.5) {
+    const m = propModel(k);
+    m.position.set(x, this.map.ground(x, z) + y, z);
+    this.stage.scene.add(m);
+    this.props.push(m);
+    return m;
+  }
+  unprop(m: THREE.Object3D) {
+    this.stage.scene.remove(m);
+    this.props = this.props.filter((p) => p !== m);
+  }
+  /** Personaggio fermo della storia. */
+  npc(w: Who, x: number, z: number, yaw: number) {
+    const h = new Human(CAST[w].fit);
+    h.root.position.set(x, this.map.ground(x, z), z);
+    h.root.rotation.y = yaw;
+    this.stage.scene.add(h.root);
+    this.props.push(h.root);
+    this.npcs.push(h);
+    return h.root;
+  }
+  /** Segnala a terra un luogo di attività: anello luminoso e simbolo sospeso. */
+  mark(p: Place) {
+    const m = new THREE.Group(), c = new THREE.Color(p.color);
+    const ring = new THREE.Mesh(RING, new THREE.MeshBasicMaterial({ color: c.clone().multiplyScalar(1.6), transparent: true, opacity: 0.85 }));
+    const wall = new THREE.Mesh(WALL, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture([p.icon], '#0d0e0f', p.color, 128, 128), fog: false }));
+    s.position.y = 3.1;
+    s.scale.setScalar(0.95);
+    m.add(ring, wall, s);
+    m.position.set(p.pos.x, this.map.ground(p.pos.x, p.pos.z) + 0.06, p.pos.z);
+    this.stage.scene.add(m);
+    this.props.push(m);
+    return m;
+  }
+  task(f: () => boolean) { this.tasks.push(f); }
+  play(s: SceneSpec) {
+    this.scene = new Scene(this, s);
+  }
+  /** La banda sale (fino a 3 soldati) o scende con Leonardo. */
+  ride(c: Car, on: boolean) {
+    let n = 0;
+    for (const a of this.actors) {
+      if (!(a instanceof Soldier) || a.team !== 'a' || a.dead || a.post) continue;
+      if (on) {
+        if (n >= 3 || dist2D(a.pos, c.pos) > 16) continue;
+        n++;
+        a.riding = c;
+        a.hidden = true;
+        a.root.visible = false;
+      } else if (a.riding === c) {
+        a.riding = null;
+        a.hidden = false;
+        a.root.visible = true;
+        const k = [[1.7, 0.8], [1.7, -1.4], [-1.8, -1.6]][n++ % 3], s = Math.sin(c.yaw), q = Math.cos(c.yaw);
+        a.pos.set(c.pos.x - q * k[0] + s * k[1], c.pos.y, c.pos.z + s * k[0] + q * k[1]);
+        this.map.col.resolve(a.pos, a.r, 1.7);
+      }
+    }
+  }
+  carTip() {
+    if (this.tipCar) return;
+    this.tipCar = true;
+    this.ui.toast(this.input.touch ? 'Joystick: gas e sterzo · Freno: rallenta e retromarcia · Derapa: freno a mano' : 'W gas · S freno e retromarcia · A D sterzo · Spazio freno a mano · Click spara · H clacson · E scendi', 7);
+  }
+  /** Spaventa i passanti vicini. */
+  scare(p: V3, r: number) {
+    for (const a of this.actors) if (a instanceof Civil && dist2D(a.pos, p) < r) a.scare();
+  }
+  /** Mantiene vive le strade: traffico e passanti compaiono fuori vista e spariscono lontano. */
+  private life() {
+    const p = this.player.pos, cam = this.stage.cam, look = cam.getWorldDirection(v3()), lite = save.d.quality === 'bassa';
+    const seen = (x: number, z: number) => (x - cam.position.x) * look.x + (z - cam.position.z) * look.z > 0 && this.map.col.los(cam.position, v3(x, 1.4, z));
+    const nT = lite ? Math.ceil(this.traffic * 0.65) : this.traffic, nC = lite ? Math.ceil(this.crowd * 0.5) : this.crowd;
+    let t = 0, c = 0;
+    for (const a of this.actors) {
+      if (a instanceof Civil) c++;
+      else if (a instanceof Car && !a.boxes && !a.keep && a.team === 'n') {
+        const far = dist2D(a.pos, p);
+        if (far > 118 || (far > 60 && a.driver === 'nessuno' && !seen(a.pos.x, a.pos.z))) a.gone = true;
+        else if (a.driver === 'ia' && !a.dead) t++;
+      }
+    }
+    if (t < nT) {
+      for (let i = 0; i < 8; i++) {
+        const c0 = RC[Math.floor(rand(5))], k = Math.floor(rand(4)), v = rand(RC[k] + 14, RC[k + 1] - 14), vert = Math.random() > 0.5, dir = Math.random() > 0.5 ? 1 : -1;
+        const x = vert ? c0 - dir * LANE : v, z = vert ? v : c0 + dir * LANE, d = Math.hypot(x - p.x, z - p.z);
+        if (d < 34 || d > 105 || (d < 75 && seen(x, z))) continue;
+        if (this.actors.some((a) => a instanceof Car && Math.hypot(a.pos.x - x, a.pos.z - z) < 9)) continue;
+        const kd: CarKind = (['berlina', 'berlina', 'taxi', 'suv', 'furgone', 'sportiva'] as const)[Math.floor(rand(6))];
+        const car = this.add(new Car(this, kd, x, z, vert ? (dir > 0 ? 0 : Math.PI) : (dir * Math.PI) / 2, paintFor(kd, Math.random())));
+        const lo = RC[k], hi = RC[k + 1], a = dir > 0 ? hi : lo, b = dir > 0 ? lo : hi;
+        car.cruise = rand(7.5, 10.5);
+        car.vel.set(Math.sin(car.yaw) * 7, 0, Math.cos(car.yaw) * 7);
+        car.wander(vert ? v3(c0, 0, b) : v3(b, 0, c0), vert ? v3(c0, 0, a) : v3(a, 0, c0));
+        break;
+      }
+    }
+    if (c < nC) { const q = Civil.spot(this, p); if (q && !seen(q.x, q.z)) this.add(new Civil(this, q.x, q.z)); }
+  }
+  /** Urti tra auto e tra auto e persone. */
+  private bumps() {
+    const cs = this.cars, live = cs.filter((c) => c.moving);
+    for (const a of live) for (const b of cs) if (a !== b && !(b.moving && cs.indexOf(b) < cs.indexOf(a))) Car.collide(a, b);
+    const pl = this.player, loose = cs.filter((c) => !c.boxes);
+    if (!pl.car && !pl.vehicle && !pl.dead)
+      for (const c of loose) {
+        const v = c.push(pl.pos, pl.r);
+        if (v > 6 && c.bumpCd <= 0) { c.bumpCd = 1; pl.push.set(c.vel.x, 0, c.vel.z).multiplyScalar(0.8); pl.hurt(v * 1.2, c.pos); sfx.crash(0.4); }
+      }
+    for (const a of this.actors) {
+      if (!(a instanceof Soldier) || a.dead || a.riding) continue;
+      for (const c of loose) {
+        const v = c.push(a.pos, a.r);
+        if (v < 5 || a.bumpT > 0 || a.team === c.team) continue;
+        const own = c === pl.car;
+        if (a.team === 'a' && !own && c.team === 'n') continue;
+        a.bumpT = 0.8;
+        a.hurt(v * (a.boss ? 6 : 9), c.pos, own);
+        a.knock(v3(c.vel.x, 0, c.vel.z).normalize(), v * 0.8);
+        c.vel.multiplyScalar(0.86);
+        sfx.crash(0.5, dist2D(a.pos, pl.pos));
+      }
+    }
+  }
+  private shades() {
+    const o = this.stage.cam.position, l: { x: number; y: number; z: number; w: number; l: number; yaw: number }[] = [], pl = this.player;
+    if (!pl.car && !pl.vehicle) l.push({ x: pl.pos.x, y: this.map.ground(pl.pos.x, pl.pos.z), z: pl.pos.z, w: 1.1, l: 1.1, yaw: 0 });
+    for (const a of this.actors) {
+      if (a.hidden || a.flying || a instanceof Struct || dist2D(a.pos, o) > 70) continue;
+      if (a instanceof Car) l.push({ x: a.pos.x, y: a.pos.y, z: a.pos.z, w: a.spec.W * 1.55, l: a.spec.L * 1.3, yaw: a.yaw });
+      else if (this.map.kind === 'citta') l.push({ x: a.pos.x, y: a.pos.y, z: a.pos.z, w: a.r * 2.7, l: a.r * 2.7, yaw: 0 });
+    }
+    this.fx.shade(l);
   }
   later(t: number, f: () => void) {
     this.timers.push({ t, f });
@@ -231,8 +430,8 @@ export class Game {
       if (gt > 0 && gt < best) { best = gt; isWall = true; }
     }
     for (const a of this.actors) {
-      if (a.dead || a.gone || a.team === team) continue;
-      const t = rayCyl(o, d, a, fat);
+      if (a.dead || a.gone || a.hidden || a.team === team || (a === this.player.car && team === 'a')) continue;
+      const t = a.ray(o, d, fat);
       if (t !== null && t < best) { best = t; actor = a; }
     }
     return { point: v3(o.x + d.x * best, o.y + d.y * best, o.z + d.z * best), actor, wall: isWall && !actor, d: best };
@@ -255,11 +454,12 @@ export class Game {
   }
   explode(p: V3, r: number, dmg: number, team: Team, byP: boolean, color = 0xff8a30) {
     this.fx.explosion(p, r, color);
+    this.scare(p, 45);
     sfx.boom(p.distanceTo(this.stage.cam.position));
     const c = v3();
     const list: Actor[] = team === 'a' ? this.actors : [this.player, ...this.actors];
     for (const a of [...list]) {
-      if (a.team === team || a.dead) continue;
+      if (a.team === team || a.dead || a.hidden || a === this.player.car || a instanceof Civil) continue;
       a.center(c);
       const d = Math.max(0, Math.min(c.distanceTo(p), Math.hypot(a.pos.x - p.x, a.pos.z - p.z) + Math.max(0, Math.abs(c.y - p.y) - a.h / 2)) - a.r);
       if (d > r) continue;
@@ -273,7 +473,7 @@ export class Game {
     this.fx.light(o, 0xffa02e, 90);
     const c = v3();
     for (const a of [...this.actors]) {
-      if (a.dead || a.team === 'a') continue;
+      if (a.dead || a.team === 'a' || a instanceof Civil) continue;
       a.center(c).sub(o);
       const d = c.length();
       if (d > range + a.r) continue;
@@ -299,6 +499,14 @@ export class Game {
     }
     if (a.boss) { this.slow = 0.25; this.later(0.5, () => (this.slow = 1)); }
   }
+  /** Toglie dalla scena ciò che apparteneva a una missione. */
+  sweep(tag: string) {
+    for (const a of this.actors) {
+      if (a.tag !== tag) continue;
+      if (a instanceof Car) { a.marked = a.sealed = false; a.tag = ''; a.keep = false; if (a.team === 'e' || (a !== this.player.car && a.driver === 'ia')) a.gone = true; }
+      else a.gone = true;
+    }
+  }
   reward(n: number, why: string) {
     save.earn(n);
     this.earned += n;
@@ -315,6 +523,21 @@ export class Game {
       this.input.unlock();
       this.ui.defeat();
     }, 2200);
+  }
+  /** Obiettivo fallito senza essere abbattuti. */
+  failed(why: string) {
+    if (this.mode !== 'play') return;
+    this.mode = 'end';
+    this.script = null;
+    sfx.fail();
+    sfx.rotor(0);
+    sfx.engine(false);
+    this.ui.banner('Missione fallita', why);
+    setTimeout(() => {
+      if (this.mode !== 'end') return;
+      this.input.unlock();
+      this.ui.defeat(why);
+    }, 1900);
   }
   /** Missione o conquista riuscita. */
   victory(money: number) {
@@ -341,7 +564,7 @@ export class Game {
   setPaused(b: boolean) {
     this.paused = b;
     this.input.clear();
-    if (b) { sfx.rotor(0); this.input.unlock(); }
+    if (b) { sfx.rotor(0); sfx.engine(false); this.input.unlock(); }
     else if (this.mode === 'play') this.input.lock();
   }
   frame(dt: number) {
@@ -363,15 +586,31 @@ export class Game {
       } else this.sim(dt * this.slow);
     }
     this.ui.frame(dt);
+    if (this.mode === 'menu') { this.shades(); setSignals(this.map, this.time, true); }
     this.stage.adapt(dt);
     this.stage.render();
     this.input.end();
   }
   private sim(dt: number) {
     this.time += dt;
+    if (this.scene) {
+      this.scene.update(dt);
+      sfx.music(true);
+      if (this.scene.done) {
+        this.scene = null;
+        this.player.camera(1);
+        this.godT = Math.max(this.godT, 1.5);
+        this.input.lock();
+      }
+      return;
+    }
+    this.cars = this.actors.filter((a) => a instanceof Car) as Car[];
     this.godT -= dt;
     const pl = this.player;
     if (this.mode === 'play') this.script?.next();
+    if (this.scene) return;
+    if (this.mode === 'play') this.tasks = this.tasks.filter((f) => !f());
+    for (const h of this.npcs) if (h.root.position.distanceToSquared(pl.pos) < 2500) h.update(dt, 0, 0);
     for (const t of [...this.timers]) if ((t.t -= dt) <= 0) { this.timers.splice(this.timers.indexOf(t), 1); t.f(); }
     if ((this.flowT -= dt) <= 0) {
       this.flowT = 0.35;
@@ -381,11 +620,18 @@ export class Game {
     if (this.heli && pl.vehicle !== this.heli) this.heli.update(dt, false);
     for (const a of this.actors) a.update(dt);
     for (let i = this.actors.length - 1; i >= 0; i--) if (this.actors[i].gone) { this.stage.scene.remove(this.actors[i].root); this.actors.splice(i, 1); }
+    this.bumps();
+    this.shades();
+    if (this.map.kind === 'citta') {
+      if ((this.lifeT -= dt) <= 0) { this.lifeT = 0.4; if (this.mode === 'play') this.life(); }
+      setSignals(this.map, this.time, this.power);
+    }
     this.projectiles(dt);
     this.pickups(dt);
     pl.camera(dt);
-    this.stage.update(dt, pl.vehicle ? v3(pl.pos.x + Math.sin(pl.yaw) * 14, 0, pl.pos.z + Math.cos(pl.yaw) * 14) : pl.pos, this.map);
+    this.stage.update(dt, pl.vehicle ? v3(pl.pos.x + Math.sin(pl.yaw) * 14, 0, pl.pos.z + Math.cos(pl.yaw) * 14) : v3(pl.pos.x + Math.sin(pl.yaw) * 16, 0, pl.pos.z + Math.cos(pl.yaw) * 16), this.map);
     this.fx.update(dt, this.stage.cam);
+    this.fx.fade(this.stage.cam.position);
     this.hurtFx = damp(this.hurtFx, pl.hp < 30 && !pl.vehicle ? 0.35 : 0, 2.4, dt);
     const u = this.stage.grade.uniforms;
     u.hurt.value = this.hurtFx;
@@ -395,6 +641,8 @@ export class Game {
     if (this.mode === 'play') {
       sfx.music(true);
       if (pl.vehicle) sfx.rotor(pl.vehicle.power * 0.9);
+      const c = pl.car;
+      sfx.engine(!!c, c ? Math.min(1, Math.abs(c.speed) / c.spec.max) : 0, c ? Math.abs(this.input.fwd) : 0, c && c.slip > 3 ? c.slip / 9 : 0);
       if ((this.placeT -= dt) < 0) { this.placeT = 0.5; this.ui.place(this.map.place(pl.pos.x, pl.pos.z)); }
     }
   }
@@ -407,7 +655,7 @@ export class Game {
       if (p.seek && p.t > 0.12) {
         let b: Actor | null = null, bd = 26;
         for (const a of this.actors) {
-          if (a.dead || a.team === p.team) continue;
+          if (a.dead || a.team === p.team || a.team === 'n') continue;
           a.center(c);
           const d = c.distanceTo(p.pos);
           if (d < bd && c.sub(p.pos).normalize().dot(_n.copy(p.vel).normalize()) > 0.6) { bd = d; b = a; }
@@ -451,7 +699,7 @@ export class Game {
       p.t += dt;
       p.m.rotation.y += dt * 1.8;
       p.m.position.y = p.pos.y + Math.sin(p.t * 2.4) * 0.08;
-      if (pl.vehicle || pl.dead || dist2D(p.pos, pl.pos) > 1.4 || Math.abs(pl.pos.y - p.pos.y) > 2) { if (p.t < 45) continue; }
+      if (pl.vehicle || pl.dead || dist2D(p.pos, pl.pos) > (pl.car ? 2.4 : 1.4) || Math.abs(pl.pos.y - p.pos.y) > 2) { if (p.t < 45) continue; }
       else {
         if (p.kind === 'medikit') { if (pl.hp >= pl.maxHp) continue; pl.hp = Math.min(pl.maxHp, pl.hp + 50); }
         else { if (pl.armor >= 100) continue; pl.armor = Math.min(100, pl.armor + 40); }
@@ -477,27 +725,5 @@ export class Game {
   }
 }
 const PZ = v3(-29, 0, -29);
+const RING = new THREE.TorusGeometry(2.3, 0.07, 6, 40).rotateX(Math.PI / 2), WALL = new THREE.CylinderGeometry(2.3, 2.3, 1.1, 40, 1, true).translate(0, 0.55, 0);
 const _n = v3();
-
-function rayCyl(o: V3, d: V3, a: Actor, fat: number): number | null {
-  const r = a.r * fat, ox = o.x - a.pos.x, oz = o.z - a.pos.z;
-  const A = d.x * d.x + d.z * d.z, B = ox * d.x + oz * d.z, C = ox * ox + oz * oz - r * r;
-  const y0 = a.pos.y - 0.05, y1 = a.pos.y + a.h * (a.crouched ? 0.7 : 1.02);
-  let t0 = -Infinity, t1 = Infinity;
-  if (A < 1e-9) { if (C > 0) return null; }
-  else {
-    const D = B * B - A * C;
-    if (D < 0) return null;
-    const s = Math.sqrt(D);
-    t0 = (-B - s) / A;
-    t1 = (-B + s) / A;
-  }
-  if (Math.abs(d.y) < 1e-9) { if (o.y < y0 || o.y > y1) return null; }
-  else {
-    const a0 = (y0 - o.y) / d.y, a1 = (y1 - o.y) / d.y;
-    t0 = Math.max(t0, Math.min(a0, a1));
-    t1 = Math.min(t1, Math.max(a0, a1));
-  }
-  if (t1 < Math.max(0, t0)) return null;
-  return Math.max(0, t0);
-}

@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { rand, v3, type V3 } from './util';
+import { rand, setGrit, v3, type V3 } from './util';
+import type { Quality } from './weapons';
 import { setLights, type GameMap } from './maps';
 
 export interface Env {
@@ -18,6 +18,7 @@ export const ENVS: Record<string, Env> = {
   blackout: { top: 0x04070d, mid: 0x0a1119, hor: 0x141d26, glow: 0x26394a, cloud: 0x0a0f15, sun: [0.4, 0.7, -0.4], sunC: 0x7fa0c8, sunI: 0.35, amb: 1.6, fog: 0.024, exp: 1.9, lamps: 0, win: 0, tint: [0.92, 1, 1.08], sat: 0.7 },
   volo: { top: 0x5b6c7e, mid: 0xb3947a, hor: 0xe3a869, glow: 0xffc27a, cloud: 0x7a6c66, sun: [0.75, 0.4, 0.55], sunC: 0xffc78c, sunI: 3.4, amb: 0.95, fog: 0.0026, exp: 1.3, lamps: 0.5, win: 0.45, tint: [1.02, 1, 0.94], sat: 0.76 },
   piscina: { top: 0x232a44, mid: 0x7a4a56, hor: 0xd97a4c, glow: 0xff9a58, cloud: 0x3d3242, sun: [-0.6, 0.42, 0.6], sunC: 0xffa468, sunI: 2.4, amb: 0.8, fog: 0.0052, exp: 1.5, lamps: 1, win: 0.7, tint: [1.0, 1, 0.99], sat: 0.8 },
+  notte: { top: 0x070c16, mid: 0x141c28, hor: 0x2c2a2c, glow: 0x5c4a3a, cloud: 0x10151d, sun: [0.4, 0.7, -0.4], sunC: 0x8fa9d0, sunI: 0.55, amb: 1.3, fog: 0.011, exp: 1.7, lamps: 1.15, win: 0.9, tint: [1, 1, 1.03], sat: 0.78 },
   assalto: { top: 0x22272c, mid: 0x4b4442, hor: 0x8c5a3e, glow: 0xb8643a, cloud: 0x23262a, sun: [0.7, 0.4, 0.3], sunC: 0xe09a70, sunI: 1.7, amb: 0.75, fog: 0.0095, exp: 1.6, lamps: 1, win: 0.6, tint: [1.0, 1, 0.97], sat: 0.66, rain: true },
   aperto: { top: 0x69747c, mid: 0x9c9d96, hor: 0xc4b49a, glow: 0xe8cfa2, cloud: 0x7c8084, sun: [0.55, 0.7, 0.4], sunC: 0xfff0d6, sunI: 2.5, amb: 0.95, fog: 0.0048, exp: 0.92, lamps: 0.25, win: 0.35, tint: [1.01, 1.0, 0.94], sat: 0.78 },
   Europa: { top: 0x596672, mid: 0x8d949a, hor: 0xb4b5b0, glow: 0xd8d8cc, cloud: 0x60676d, sun: [0.5, 0.6, 0.5], sunC: 0xe9eef2, sunI: 1.9, amb: 1, fog: 0.008, exp: 0.95, lamps: 0.6, win: 0.5, tint: [0.96, 1, 1.05], sat: 0.7, rain: true },
@@ -33,7 +34,7 @@ const SKY_F = `
 varying vec3 vD; uniform vec3 top,mid,hor,glow,cloud,sun; uniform float t;
 float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
-float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<5;i++){ s+=a*n(p); p=p*2.03+7.1; a*=.5; } return s; }
+float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<OCT;i++){ s+=a*n(p); p=p*2.03+7.1; a*=.5; } return s; }
 void main(){
   vec3 d=normalize(vD); float y=max(d.y,0.);
   vec3 c=mix(hor,mid,smoothstep(0.,.22,y)); c=mix(c,top,smoothstep(.16,.75,y));
@@ -49,13 +50,27 @@ void main(){
 }`;
 
 const GRADE = {
-  uniforms: { tDiffuse: { value: null }, t: { value: 0 }, tint: { value: new THREE.Vector3(1, 1, 1) }, sat: { value: 1 }, hurt: { value: 0 }, sepia: { value: 0 }, vig: { value: 1 } },
+  uniforms: { tDiffuse: { value: null }, t: { value: 0 }, exposure: { value: 1 }, px: { value: new THREE.Vector2(1, 1) }, tint: { value: new THREE.Vector3(1, 1, 1) }, sat: { value: 1 }, hurt: { value: 0 }, sepia: { value: 0 }, vig: { value: 1 } },
   vertexShader: `varying vec2 u; void main(){ u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-  fragmentShader: `varying vec2 u; uniform sampler2D tDiffuse; uniform float t,sat,hurt,sepia,vig; uniform vec3 tint;
+  fragmentShader: `varying vec2 u; uniform sampler2D tDiffuse; uniform float t,sat,hurt,sepia,vig,exposure; uniform vec3 tint; uniform vec2 px;
+  // ACES + sRGB + gradazione colore in un solo passaggio: sui telefoni ogni passaggio a tutto schermo costa
+  vec3 aces(vec3 c){
+    c*=exposure/.6;
+    c=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777)*c;
+    c=(c*(c+.0245786)-.000090537)/(c*(.983729*c+.4329510)+.238081);
+    return clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602)*c,0.,1.); }
+  vec3 srgb(vec3 c){ return mix(1.055*pow(c,vec3(.41666))-.055,c*12.92,vec3(lessThanEqual(c,vec3(.0031308)))); }
   float h(vec2 p){ return fract(sin(dot(p,vec2(12.98,78.23)))*43758.5); }
   void main(){
-    vec3 c=texture2D(tDiffuse,u).rgb; float l=dot(c,vec3(.299,.587,.114));
-    c=mix(vec3(l),c,sat)*tint; c=mix(c,c*c*(3.-2.*c),.18);
+    vec3 c=texture2D(tDiffuse,u).rgb;
+    #ifdef SHARP
+      vec3 b=texture2D(tDiffuse,u+vec2(px.x,0.)).rgb+texture2D(tDiffuse,u-vec2(px.x,0.)).rgb+texture2D(tDiffuse,u+vec2(0.,px.y)).rgb+texture2D(tDiffuse,u-vec2(0.,px.y)).rgb;
+      c=max(c+clamp((c-b*.25)*.45,-.12,.12),0.);
+    #endif
+    c=srgb(aces(c)); float l=dot(c,vec3(.299,.587,.114));
+    c=mix(vec3(l),c,sat)*tint; c=mix(c,c*c*(3.-2.*c),.3);
+    // ombre verde-petrolio e luci ambrate: la tavolozza urbana sporca
+    c+=mix(vec3(-.012,.006,.012),vec3(.03,.012,-.026),smoothstep(.12,.75,l));
     c=mix(c,vec3(l*1.12,l*.93,l*.68),sepia);
     vec2 q=u-.5; float v=dot(q,q); c*=1.-v*.85*vig;
     c=mix(c,vec3(.55,.03,.02),clamp(hurt*(v*2.4-.12),0.,.75));
@@ -84,6 +99,8 @@ export class Stage {
   private sunDir = v3();
   private lampPower = 0;
   private lampT = 0;
+  /** Scena buia: si accendono i fari delle auto. */
+  dark = false;
   time = 0;
   private frames = 0;
   private span = 0;
@@ -97,10 +114,11 @@ export class Stage {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     host.appendChild(this.renderer.domElement);
     this.pm = new THREE.PMREMGenerator(this.renderer);
+    this.renderer.shadowMap.autoUpdate = false;
     const u = () => ({ value: new THREE.Color() });
     this.sky = new THREE.Mesh(
       new THREE.SphereGeometry(900, 32, 20),
-      new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, vertexShader: SKY_V, fragmentShader: SKY_F, uniforms: { top: u(), mid: u(), hor: u(), glow: u(), cloud: u(), sun: { value: v3(0, 1, 0) }, t: { value: 0 } } }),
+      new THREE.ShaderMaterial({ defines: { OCT: 5 }, side: THREE.BackSide, depthWrite: false, fog: false, vertexShader: SKY_V, fragmentShader: SKY_F, uniforms: { top: u(), mid: u(), hor: u(), glow: u(), cloud: u(), sun: { value: v3(0, 1, 0) }, t: { value: 0 } } }),
     );
     this.sky.frustumCulled = false;
     this.sky.renderOrder = -10;
@@ -136,19 +154,29 @@ export class Stage {
     this.composer.addPass(new RenderPass(this.scene, this.cam));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.42, 0.6, 1.0);
     this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GRADE);
     this.composer.addPass(this.grade);
     addEventListener('resize', () => this.resize());
     // iOS aggiorna le dimensioni solo a rotazione conclusa
     addEventListener('orientationchange', () => setTimeout(() => this.resize(), 300));
   }
-  quality(q: 'alta' | 'bassa') {
-    const hi = q === 'alta';
-    this.ratio = hi ? Math.min(devicePixelRatio, 1.5) : matchMedia('(pointer: coarse)').matches ? Math.min(devicePixelRatio, 1.25) : 0.75;
+  /** Le ombre si ridisegnano a fotogrammi alterni nei preset leggeri. */
+  private shadowEvery = 1;
+  private tick = 0;
+  quality(q: Quality) {
+    const hi = q === 'alta', low = q === 'bassa', phone = matchMedia('(pointer: coarse)').matches;
+    this.ratio = Math.min(devicePixelRatio, hi ? 1.5 : low ? (phone ? 1.25 : 0.75) : phone ? 1.5 : 1);
     this.scale = 1;
-    this.bloom.enabled = hi;
-    this.sun.shadow.mapSize.setScalar(hi ? 2048 : 1024);
+    this.bloom.enabled = !low;
+    this.shadowEvery = hi ? 1 : 2;
+    setGrit(!low);
+    const sky = this.sky.material, g = this.grade.material as THREE.ShaderMaterial;
+    sky.defines.OCT = low ? 3 : 5;
+    sky.needsUpdate = true;
+    if (hi) g.defines.SHARP = 1;
+    else delete g.defines.SHARP;
+    g.needsUpdate = true;
+    this.sun.shadow.mapSize.setScalar(low ? 1024 : 2048);
     this.sun.shadow.map?.dispose();
     this.sun.shadow.map = null;
     this.resize();
@@ -177,6 +205,7 @@ export class Stage {
     this.renderer.setSize(w, h);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.setSize(w, h);
+    this.grade.uniforms.px.value.set(1 / (w * this.renderer.getPixelRatio()), 1 / (h * this.renderer.getPixelRatio()));
     this.cam.aspect = w / h;
     this.cam.updateProjectionMatrix();
   }
@@ -194,7 +223,9 @@ export class Stage {
     const f = this.scene.fog as THREE.FogExp2;
     f.color.set(e.hor).lerp(new THREE.Color(e.mid), 0.45);
     f.density = e.fog;
-    this.renderer.toneMappingExposure = e.exp;
+    this.grade.uniforms.exposure.value = e.exp;
+    this.dark = e.exp > 1.4 || e.lamps >= 1;
+    if (map.road) { map.road.roughness = e.rain ? 0.5 : 0.92; map.road.metalness = e.rain ? 0.12 : 0.03; }
     this.fill.intensity = 0.35 + e.amb * 0.55;
     this.grade.uniforms.tint.value.set(...e.tint);
     this.grade.uniforms.sat.value = e.sat;
@@ -238,6 +269,7 @@ export class Stage {
     }
   }
   render() {
+    if (this.tick++ % this.shadowEvery === 0) this.renderer.shadowMap.needsUpdate = true;
     this.composer.render();
   }
 }
