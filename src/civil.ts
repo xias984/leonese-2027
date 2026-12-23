@@ -1,17 +1,20 @@
 import type { Game } from './game';
 import { Actor } from './actors';
 import { Human, OUTFITS } from './human';
+import { bark } from './barks';
 import { angDiff, dampAng, dist2D, pick, rand, v3, type V3 } from './util';
 
 const LOOKS = [OUTFITS.civile1, OUTFITS.civile2, OUTFITS.civile3, OUTFITS.civile4];
 /** Isolati con marciapiede libero tutto attorno. */
 const BLOCKS: [number, number][] = [];
 for (const x of [-87, -29, 29, 87]) for (const z of [-87, -29, 29, 87]) if (!(x === -87 && z === -87) && !(x === 87 && z === -87) && !(x === 29 && z === 87)) BLOCKS.push([x, z]);
-const LINES = ['Ehi! La mia macchina!', 'Al ladro! …ah, sei Leonardo. Prego, prego!', 'Trattala bene, è di mia nonna!', 'Ma l\'ho appena lavata!'];
+const LINES = ['Ehi, stronzo! La mia macchina!', 'Al ladro, cazzo! …ah, sei Leonardo. Prego, prego!', 'Trattala bene, bastardo, è di mia nonna!', 'Ma porca miseria, l\'avevo appena lavata!'];
 
 /** Passante: cammina attorno agli isolati, scappa dagli spari e si butta di lato davanti alle auto. Non si può ferire. */
 export class Civil extends Actor {
-  hu = new Human(pick(LOOKS));
+  hu: Human;
+  /** Quale abito indossa: in co-op deve essere lo stesso sui due telefoni. */
+  readonly look2: number;
   yaw = rand(6.28);
   private k = 0;
   private dir = Math.random() > 0.5 ? 1 : -1;
@@ -20,8 +23,10 @@ export class Civil extends Actor {
   private hop = v3();
   private look = 0;
   /** Appena cacciato dall'auto. */
-  constructor(g: Game, x: number, z: number, public shaken = false) {
+  constructor(g: Game, x: number, z: number, public shaken = false, look = Math.floor(rand(LOOKS.length))) {
     super(g, 'n');
+    this.look2 = look % LOOKS.length;
+    this.hu = new Human(LOOKS[this.look2] ?? LOOKS[0]);
     this.name = 'Passante';
     this.blip = false;
     this.r = 0.35;
@@ -40,13 +45,23 @@ export class Civil extends Actor {
     }
     return null;
   }
+  get scared() { return this.fear > 0; }
+  set scared(b: boolean) { this.fear = b ? Math.max(this.fear, 1) : 0; }
   static complaint = () => pick(LINES);
   override hurt() { this.fear = Math.max(this.fear, 5); }
   scare() { if (this.fear <= 0) { this.fear = rand(4, 7); this.dir *= Math.random() > 0.5 ? 1 : -1; } }
   update(dt: number) {
     const g = this.g, p = this.pos;
     this.fear -= dt;
-    if (dist2D(p, g.player.pos) > 95) { this.gone = true; return; }
+    if (this.puppet) {
+      this.follow(dt);
+      this.yaw = dampAng(this.yaw, this.net?.yaw ?? this.yaw, 8, dt);
+      this.anim(this.hu, dt, Math.hypot(this.vel.x, this.vel.z), 0, { panic: this.scared });
+      this.root.position.copy(p);
+      this.root.rotation.y = this.yaw;
+      return;
+    }
+    if (g.far(p) > 95) { this.gone = true; return; }
     // auto in arrivo: salto di lato
     if ((this.look -= dt) <= 0) {
       this.look = 0.12;
@@ -60,6 +75,7 @@ export class Civil extends Actor {
         const sg = Math.sign(side || 1);
         this.hop.set((c.vel.z / v) * sg * 7.5, 0, (-c.vel.x / v) * sg * 7.5);
         this.fear = Math.max(this.fear, 3);
+        if (c === g.player.car) bark(g, 'pedone', 'Passante', p, 0.7);
         break;
       }
     }
@@ -81,7 +97,7 @@ export class Civil extends Actor {
     p.y = g.map.ground(p.x, p.z);
     const a = Math.atan2(this.vel.x, this.vel.z);
     this.yaw = dampAng(this.yaw, a, 8, dt);
-    this.hu.update(dt, Math.hypot(this.vel.x, this.vel.z) * Math.cos(angDiff(this.yaw, a)), 0, { panic: this.fear > 0 });
+    this.anim(this.hu, dt, Math.hypot(this.vel.x, this.vel.z) * Math.cos(angDiff(this.yaw, a)), 0, { panic: this.fear > 0 });
     this.root.position.copy(p);
     this.root.rotation.y = this.yaw;
   }

@@ -50,12 +50,12 @@ export function gunModel(id: WeaponId | 'rpg'): THREE.Group {
         break;
       case 'multirazzo':
         for (const [a, b] of [[-0.06, 0.04], [0.06, 0.04], [-0.06, 0.16], [0.06, 0.16]]) {
-          s.cyl('metal', 0x4d5538, 0.056, 0.056, 0.95, a, b, 0.32, [Math.PI / 2, 0, 0], 12);
+          s.cyl('metal', 0x2b2e34, 0.056, 0.056, 0.95, a, b, 0.32, [Math.PI / 2, 0, 0], 12);
           s.cyl('matte', 0x090909, 0.045, 0.045, 0.02, a, b, 0.8, [Math.PI / 2, 0, 0], 12);
           s.cyl('gloss', 0xb33a22, 0.012, 0.04, 0.09, a, b, 0.79, [Math.PI / 2, 0, 0], 10);
         }
-        s.box('matte', 0x23271c, 0.27, 0.28, 0.06, 0, 0.1, 0.1);
-        s.box('matte', 0x23271c, 0.27, 0.28, 0.06, 0, 0.1, 0.6);
+        s.box('matte', 0x17191d, 0.27, 0.28, 0.06, 0, 0.1, 0.1);
+        s.box('matte', 0x17191d, 0.27, 0.28, 0.06, 0, 0.1, 0.6);
         s.box('matte', 0x121212, 0.045, 0.16, 0.06, 0, -0.09, 0);
         break;
       case 'onda':
@@ -67,7 +67,7 @@ export function gunModel(id: WeaponId | 'rpg'): THREE.Group {
         s.box('matte', 0x15181b, 0.045, 0.15, 0.06, 0, -0.06, 0, [0.25, 0, 0]);
         break;
       default:
-        s.cyl('metal', 0x4a5136, 0.055, 0.055, 1.1, 0, 0.1, 0.25, [Math.PI / 2, 0, 0], 12);
+        s.cyl('metal', 0x2b2e34, 0.055, 0.055, 1.1, 0, 0.1, 0.25, [Math.PI / 2, 0, 0], 12);
         s.cyl('matte', 0x5b3e23, 0.07, 0.07, 0.3, 0, 0.1, 0.15, [Math.PI / 2, 0, 0], 12);
         s.cyl('gloss', 0x6d6a3a, 0.01, 0.09, 0.22, 0, 0.1, 0.9, [Math.PI / 2, 0, 0], 12);
         s.box('matte', 0x121212, 0.04, 0.15, 0.05, 0, -0.03, 0);
@@ -75,9 +75,11 @@ export function gunModel(id: WeaponId | 'rpg'): THREE.Group {
   });
 }
 
+const BLUR_G = new THREE.CircleGeometry(4.95, 40).rotateX(-Math.PI / 2), BLUR_M = new THREE.MeshBasicMaterial({ color: 0x0c0d0e, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false });
+BLUR_G.userData.shared = BLUR_M.userData.shared = true;
 export interface HeliModel { root: THREE.Group; rotor: THREE.Object3D; tail: THREE.Object3D; }
 export function heliModel(hostile = false): HeliModel {
-  const base = hostile ? 0x5a2723 : 0x2f3a33, trim = hostile ? 0x1e1e20 : 0xb58a35;
+  const base = hostile ? 0x24272c : 0x15171c, trim = hostile ? 0x9be02a : 0xb58a35;
   const root = cached('heli:' + hostile, (s) => {
     s.sph('gloss', base, 1.15, 0, 1.75, 0.3, [0.95, 0.95, 1.75], 24);
     s.sph('gloss', 0x0b1216, 1.02, 0, 1.92, 1.15, [0.93, 0.86, 1.2], 24);
@@ -94,7 +96,7 @@ export function heliModel(hostile = false): HeliModel {
       s.cyl('metal', 0x17191a, 0.06, 0.06, 0.6, sd * 1.15, 0.24, 2.2, [0.95, 0, 0], 8);
       for (const zz of [-0.9, 1]) s.cyl('metal', 0x17191a, 0.05, 0.05, 1.05, sd * 0.93, 0.55, zz, [0, 0, sd * 0.45], 8);
       s.box('gloss', base, 1.1, 0.1, 0.8, sd * 1.4, 1.65, -0.2);
-      s.cyl('metal', 0x3c4036, 0.24, 0.24, 1.3, sd * 1.75, 1.4, 0, [Math.PI / 2, 0, 0], 14);
+      s.cyl('metal', 0x22252a, 0.24, 0.24, 1.3, sd * 1.75, 1.4, 0, [Math.PI / 2, 0, 0], 14);
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * 6.283;
         s.cyl('matte', 0x050505, 0.06, 0.06, 0.03, sd * 1.75 + Math.cos(a) * 0.13, 1.4 + Math.sin(a) * 0.13, 0.66, [Math.PI / 2, 0, 0], 8);
@@ -120,27 +122,27 @@ export function heliModel(hostile = false): HeliModel {
     for (let i = 0; i < 2; i++) s.box('matte', 0x17191a, 0.04, 1.7, 0.16, 0, 0, 0, [(i * Math.PI) / 2, 0, 0]);
   });
   tail.position.set(0.16, 2.7, -6);
-  const blur = new THREE.Mesh(new THREE.CircleGeometry(4.95, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0c0d0e, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+  const blur = new THREE.Mesh(BLUR_G, BLUR_M);
   blur.name = 'blur';
   rotor.add(blur);
   root.add(rotor, tail);
   return { root, rotor, tail };
 }
 
-/** Bersagli militari. `head` ruota verso il giocatore. */
+/** Postazioni delle gang rivali. `head` ruota verso il giocatore. */
 export type StructKind = 'antiaerea' | 'radar' | 'motovedetta' | 'blindato' | 'generatore';
 export function structModel(k: StructKind): { root: THREE.Group; head?: THREE.Object3D } {
   const root = new THREE.Group();
   let head: THREE.Object3D | undefined;
   if (k === 'antiaerea') {
     root.add(cached('aa', (s) => {
-      s.cyl('matte', 0x4f4b40, 2, 2.3, 0.7, 0, 0.35, 0, undefined, 12);
-      s.cyl('metal', 0x3a3f36, 0.7, 1, 0.8, 0, 1, 0);
+      s.cyl('matte', 0x24262b, 2, 2.3, 0.7, 0, 0.35, 0, undefined, 12);
+      s.cyl('metal', 0x2b2e34, 0.7, 1, 0.8, 0, 1, 0);
     }));
     head = cached('aah', (s) => {
-      s.rbox('metal', 0x4a5140, 1.7, 1, 1.7, 0, 0.4, 0, 0.12);
+      s.rbox('metal', 0x1f2126, 1.7, 1, 1.7, 0, 0.4, 0, 0.12);
       for (const x of [-0.65, 0.65]) {
-        s.box('metal', 0x3a3f36, 0.55, 0.55, 2.1, x * 1.6, 0.75, 0.2, [-0.45, 0, 0]);
+        s.box('metal', 0x2b2e34, 0.55, 0.55, 2.1, x * 1.6, 0.75, 0.2, [-0.45, 0, 0]);
         for (const q of [-0.12, 0.12]) s.cyl('metal', 0x15171a, 0.06, 0.08, 2.6, x * 1.6 + q, 1.45, 1.75, [Math.PI / 2 - 0.45, 0, 0], 8);
       }
       s.box('glow', 0xff3a22, 0.3, 0.12, 0.05, 0, 0.6, 0.87, undefined, 3);
@@ -148,13 +150,13 @@ export function structModel(k: StructKind): { root: THREE.Group; head?: THREE.Ob
     head.position.y = 1.4;
   } else if (k === 'radar') {
     root.add(cached('radar', (s) => {
-      s.box('metal', 0x4a5140, 3.4, 1.5, 5, 0, 1.2, 0);
+      s.box('metal', 0x1f2126, 3.4, 1.5, 5, 0, 1.2, 0);
       for (const x of [-1.6, 1.6]) for (const z of [-1.6, 0, 1.6]) s.cyl('matte', 0x111111, 0.5, 0.5, 0.4, x, 0.5, z, [0, 0, Math.PI / 2]);
       s.cyl('metal', 0x2b2d2f, 0.22, 0.3, 1.6, 0, 2.7, -0.6);
     }));
     head = cached('radarh', (s) => {
-      s.add('metal', new THREE.SphereGeometry(2, 20, 10, 0, 6.283, 0, 0.95), 0x8c9187, { r: [-Math.PI / 2 - 0.3, 0, 0], p: [0, 0.6, 1.2] });
-      s.add('metal', new THREE.SphereGeometry(1.97, 20, 10, 0, 6.283, 0, 0.95).scale(-1, 1, 1), 0x6c7168, { r: [-Math.PI / 2 - 0.3, 0, 0], p: [0, 0.6, 1.2] });
+      s.add('metal', new THREE.SphereGeometry(2, 20, 10, 0, 6.283, 0, 0.95), 0xd6d8da, { r: [-Math.PI / 2 - 0.3, 0, 0], p: [0, 0.6, 1.2] });
+      s.add('metal', new THREE.SphereGeometry(1.97, 20, 10, 0, 6.283, 0, 0.95).scale(-1, 1, 1), 0x9ea2a6, { r: [-Math.PI / 2 - 0.3, 0, 0], p: [0, 0.6, 1.2] });
       s.cyl('metal', 0x26292b, 0.04, 0.04, 1.5, 0, 0.8, 0.8, [1.3, 0, 0], 6);
       s.sph('glow', 0xff3a22, 0.12, 0, 1, 1.5, undefined, 8, 3);
     });
@@ -162,26 +164,30 @@ export function structModel(k: StructKind): { root: THREE.Group; head?: THREE.Ob
   } else if (k === 'motovedetta') {
     root.add(cached('boat', (s) => {
       const sh = new THREE.Shape([[-1.7, -5], [1.7, -5], [2, 1], [1.2, 4], [0, 6.2], [-1.2, 4], [-2, 1]].map(([a, b]) => new THREE.Vector2(a, b)));
-      s.add('metal', new THREE.ExtrudeGeometry(sh, { depth: 1.7, bevelEnabled: false }).rotateX(Math.PI / 2), 0x4b5459, { p: [0, 1.3, 0], r: [0, 0, 0], s: [1, 1, 1] });
-      s.rbox('metal', 0x69737a, 2.4, 1.8, 3, 0, 2.1, -1.4, 0.15);
+      s.add('metal', new THREE.ExtrudeGeometry(sh, { depth: 1.7, bevelEnabled: false }).rotateX(Math.PI / 2), 0xd9dbdc, { p: [0, 1.3, 0], r: [0, 0, 0], s: [1, 1, 1] });
+      s.rbox('metal', 0x1d1f24, 2.4, 1.8, 3, 0, 2.1, -1.4, 0.15);
       s.box('gloss', 0x0b1216, 2.45, 0.6, 2, 0, 2.5, -0.8);
       s.cyl('metal', 0x333333, 0.05, 0.05, 2.4, 0, 4.1, -2);
       s.box('glow', 0xff3a22, 0.2, 0.2, 0.2, 0, 5.3, -2, undefined, 3);
     }));
     head = cached('boath', (s) => {
-      s.rbox('metal', 0x3d4549, 1, 0.7, 1, 0, 0.35, 0, 0.1);
+      s.rbox('metal', 0x2b2e34, 1, 0.7, 1, 0, 0.35, 0, 0.1);
       s.cyl('metal', 0x15171a, 0.08, 0.1, 2, 0, 0.6, 1.1, [Math.PI / 2 - 0.4, 0, 0], 8);
     });
     head.position.set(0, 1.4, 2.2);
   } else if (k === 'blindato') {
     root.add(cached('apc', (s) => {
-      s.add('metal', profile([[-3, 0.7], [2.6, 0.7], [3.2, 1.3], [2.2, 2], [-2.8, 2.1], [-3.2, 1.4]], 2.8, 0.1), 0x4a4d45);
-      for (const x of [-1.4, 1.4]) for (const z of [-2.1, -0.7, 0.8, 2.2]) {
-        s.cyl('matte', 0x121314, 0.58, 0.58, 0.45, x, 0.58, z, [0, 0, Math.PI / 2], 16);
-        s.cyl('metal', 0x4c4f48, 0.28, 0.28, 0.48, x, 0.58, z, [0, 0, Math.PI / 2], 8);
+      // furgone portavalori rubato e dipinto di nero, con i neon della gang
+      s.add('paint', profile([[-3.1, 0.55], [1.3, 0.55], [1.3, 2.35], [-3.1, 2.35]], 2.7, 0.1), 0x15171b);
+      s.add('paint', profile([[1.35, 0.55], [3.1, 0.55], [3.1, 1.25], [2.35, 2.05], [1.35, 2.15]], 2.5, 0.1), 0x1c1f24);
+      s.box('glass', 0x0b1216, 2.1, 0.62, 0.06, 0, 1.68, 2.78, [-0.75, 0, 0]);
+      for (const x of [-1.3, 1.3]) {
+        for (const z of [-2.1, 2.05]) { s.cyl('matte', 0x101112, 0.52, 0.52, 0.36, x * 0.96, 0.52, z, [0, 0, Math.PI / 2], 16); s.cyl('metal', 0x8d9092, 0.26, 0.26, 0.4, x * 0.96, 0.52, z, [0, 0, Math.PI / 2], 8); }
+        s.box('glow', 0xb4ff2e, 0.03, 0.05, 4, x * 1.05, 1.1, -0.9, undefined, 1.6);
+        s.box('matte', 0x08090a, 0.03, 0.4, 0.7, x * 1.05, 1.75, -0.6);
       }
-      s.box('matte', 0x7c1c17, 2.84, 0.3, 1.2, 0, 1.6, -1);
-      for (const x of [-0.95, 0.95]) s.box('glow', 0xffe2a8, 0.3, 0.18, 0.08, x, 1.35, 3.18, undefined, 2);
+      s.box('glow', 0xe8f4ff, 2, 0.06, 0.06, 0, 1.12, 3.2, undefined, 2);
+      s.box('metal', 0x3a3e43, 2.6, 0.3, 0.22, 0, 0.62, 3.2);
     }));
     head = cached('apch', (s) => {
       s.cyl('metal', 0x3c3f38, 0.8, 1.1, 0.7, 0, 0.35, 0, undefined, 10);
@@ -191,8 +197,8 @@ export function structModel(k: StructKind): { root: THREE.Group; head?: THREE.Ob
     head.position.y = 2.15;
   } else {
     root.add(cached('gen', (s) => {
-      s.rbox('metal', 0x5b5140, 2.4, 1.9, 1.6, 0, 1, 0, 0.1);
-      for (let i = 0; i < 4; i++) s.box('glow', 0xff5a2a, 0.3, 1.1, 0.06, -0.8 + i * 0.53, 1.05, 0.82, undefined, 2);
+      s.rbox('metal', 0x25282d, 2.4, 1.9, 1.6, 0, 1, 0, 0.1);
+      for (let i = 0; i < 4; i++) s.box('glow', 0xb4ff2e, 0.3, 1.1, 0.06, -0.8 + i * 0.53, 1.05, 0.82, undefined, 2);
       s.cyl('metal', 0x26292b, 0.14, 0.14, 1.2, 0.8, 2.4, 0);
       s.cyl('metal', 0x26292b, 0.14, 0.14, 1.2, -0.8, 2.4, 0);
     }));
@@ -216,12 +222,21 @@ export function pickupModel(kind: 'medikit' | 'corazza') {
 }
 
 /** Oggetti da raccogliere o da difendere. */
-export type PropKind = 'cassa' | 'fusibile' | 'borsa' | 'pizza' | 'centralina' | 'valvola';
+export type PropKind = 'cassa' | 'fusibile' | 'borsa' | 'pizza' | 'centralina' | 'valvola' | 'galleggiante' | 'gatto';
 export function propModel(k: PropKind) {
   return cached('prop:' + k, (s) => {
-    if (k === 'cassa') {
-      s.rbox('matte', 0x4d5a34, 0.9, 0.55, 0.6, 0, 0, 0, 0.05);
-      for (const x of [-0.3, 0.3]) s.box('metal', 0x2a2e20, 0.07, 0.58, 0.63, x, 0, 0);
+    if (k === 'galleggiante') {
+      s.sph('gloss', 0xe8412c, 0.16, 0, 0, 0);
+      s.sph('gloss', 0xf4f0e6, 0.155, 0, -0.05, 0, [1, 0.8, 1]);
+      s.cyl('glow', 0xffe066, 0.02, 0.02, 0.4, 0, 0.3, 0, undefined, 6, 2);
+    } else if (k === 'gatto') {
+      s.cap('cloth', 0xc9762c, 0.1, 0.24, 0, 0.24, 0, [Math.PI / 2, 0, 0]);
+      s.sph('cloth', 0xd98838, 0.1, 0, 0.36, 0.22);
+      for (const x of [-0.05, 0.05]) { s.cyl('cloth', 0xc9762c, 0.005, 0.035, 0.08, x, 0.47, 0.21, undefined, 6); s.sph('glow', 0x9dff7a, 0.014, x * 0.8, 0.38, 0.31, undefined, 6, 1.4); for (const z of [-0.14, 0.14]) s.cyl('cloth', 0xe6d8c0, 0.025, 0.03, 0.22, x * 1.3, 0.11, z, undefined, 6); }
+      s.cyl('cloth', 0xc9762c, 0.02, 0.03, 0.36, 0, 0.42, -0.24, [-0.35, 0, 0], 6);
+    } else if (k === 'cassa') {
+      s.rbox('matte', 0x2a2d33, 0.9, 0.55, 0.6, 0, 0, 0, 0.05);
+      for (const x of [-0.3, 0.3]) s.box('metal', 0x101214, 0.07, 0.58, 0.63, x, 0, 0);
       s.box('glow', 0xffc23c, 0.24, 0.1, 0.62, 0, 0.02, 0, undefined, 1.6);
     } else if (k === 'fusibile') {
       s.cyl('glass', 0x9fd0e0, 0.13, 0.13, 0.5, 0, 0, 0, undefined, 14);

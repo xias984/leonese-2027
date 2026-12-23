@@ -47,6 +47,7 @@ export class TouchControls {
   private use: HTMLElement;
   private fingers = new Map<number, Finger>();
   private modeOn = 'foot';
+  private lit: Element[];
 
   constructor(private g: Game, host: HTMLElement) {
     this.el = host;
@@ -62,6 +63,7 @@ export class TouchControls {
     host.addEventListener('pointerdown', (e) => this.start(e));
     host.addEventListener('pointermove', (e) => this.move(e));
     for (const t of ['pointerup', 'pointercancel'] as const) host.addEventListener(t, (e) => this.release(e.pointerId));
+    this.lit = ['.mira', '.torcia', '.giu'].map((c) => host.querySelector(c)!);
     g.input.onClear = () => this.reset();
   }
 
@@ -145,24 +147,24 @@ export class TouchControls {
   /** Una volta per fotogramma: mostra solo i comandi utili in questo momento. */
   update() {
     const { g } = this, i = g.input, pl = g.player;
-    const show = i.touch && g.mode === 'play' && !g.paused && !g.scene;
+    const show = i.touch && g.mode === 'play' && !g.paused && !g.scene && !g.pano;
     if (this.el.hidden === show) {
       this.el.hidden = !show;
       if (!show) this.reset();
     }
     if (!show) return;
     const v = pl.vehicle;
-    const mode = v ? 'fly' : pl.car ? 'drive' : 'foot';
+    const mode = v ? 'fly' : pl.ride ? 'drive' : g.inside ? 'shop' : 'foot';
     if (this.modeOn !== mode) {
       // cambiano i pulsanti sotto le dita: si riparte da comandi neutri
       this.modeOn = mode;
       this.el.dataset.mode = mode;
       i.clear();
     }
-    this.el.querySelector('.mira')!.classList.toggle('active', i.btn[2]);
-    this.el.querySelector('.torcia')!.classList.toggle('active', pl.torch);
-    this.el.querySelector('.giu')!.classList.toggle('active', pl.crouched);
-    const label = v ? (v.altitude <= 1.2 ? 'Esci dall\'elicottero' : '') : pl.car ? 'Scendi dall\'auto' : pl.canBoard ? 'Sali sull\'elicottero' : pl.nearCar ? (pl.nearCar.driver === 'ia' ? 'Ruba l\'auto' : 'Sali in auto') : '';
+    this.lit[0].classList.toggle('active', i.btn[2]);
+    this.lit[1].classList.toggle('active', pl.torch);
+    this.lit[2].classList.toggle('active', pl.crouched);
+    const label = pl.use?.label ?? '';
     this.use.hidden = !label;
     if (this.use.textContent !== label) this.use.textContent = label;
   }

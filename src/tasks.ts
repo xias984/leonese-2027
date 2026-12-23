@@ -1,5 +1,5 @@
 import type { Game } from './game';
-import { Soldier, type SoldierKind } from './actors';
+import { Goon, type GoonKind } from './actors';
 import { Car } from './car';
 import type { CarKind } from './carmodels';
 import type { PropKind } from './models';
@@ -7,6 +7,9 @@ import type { Line, Who } from './scene';
 import { RC } from './roads';
 import { dist2D, pick, rand, v3, type V3 } from './util';
 import { sfx } from './audio';
+import { rules } from './rules';
+import { CAST } from './scene';
+import { save } from './weapons';
 
 /** Le missioni sono coroutine: ogni `yield` attende il fotogramma successivo. */
 export type Script = Generator<void, void, void>;
@@ -18,7 +21,9 @@ export function* wait(g: Game, t: number): Script {
   while (g.time < e) yield;
 }
 export const near = (g: Game, p: V3, r: number) => dist2D(g.player.pos, p) < r;
-export const mix = (n: number, ...k: SoldierKind[]) => Array.from({ length: n }, (_, i) => k[i % k.length]);
+/** Uno qualsiasi dei due giocatori: in co-op i traguardi valgono per tutti e due. */
+export const reached = (g: Game, p: V3, r: number, walk = false) => (near(g, p, r) && !(walk && g.player.ride)) || !!(g.coop?.active && !g.coop.buddy!.away && !(walk && g.coop.buddy!.car) && dist2D(g.coop.buddy!.pos, p) < r);
+export const mix = (n: number, ...k: GoonKind[]) => Array.from({ length: n }, (_, i) => k[i % k.length]);
 const metres = (g: Game, p: V3) => `${Math.round(dist2D(g.player.pos, p))} m`;
 const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.ceil(Math.max(0, s)) % 60).padStart(2, '0')}`;
 function done(g: Game) {
@@ -32,8 +37,21 @@ export function* talk(g: Game, at: V3, yaw: number, cast: Who[], lines: Line[], 
   g.play({ at, yaw, cast, lines });
   yield;
 }
-/** Scenetta sul posto, dovunque si trovi Leonardo. */
-export const phone = (g: Game, lines: Line[], cast: Who[] = []) => talk(g, g.player.pos.clone(), g.player.car?.yaw ?? g.player.yaw, cast, lines);
+/** Telefonata: lo smartphone squilla, Leonardo risponde e la chiamata resta nel registro. */
+export function* phone(g: Game, lines: Line[], cast: Who[] = []): Script {
+  const who = lines.find((l) => l[0] !== 'leo')?.[0] ?? 'nico', name = CAST[who].name;
+  g.ui.ringing(name);
+  sfx.ring();
+  g.player.calling = !g.player.car;
+  yield* wait(g, 1.5);
+  g.ui.ringing('');
+  g.player.calling = false;
+  save.d.calls.unshift(`${name}|${lines.map((l) => `${CAST[l[0]].name}: ${l[1]}`).join('\n')}`);
+  save.d.calls.length = Math.min(20, save.d.calls.length);
+  save.write();
+  // la scenetta blocca il gioco: niente nemici addosso mentre si parla
+  yield* talk(g, g.player.pos.clone(), g.player.car?.yaw ?? g.player.yaw, cast, lines);
+}
 /** Chiude la missione con una sconfitta e il suo perché. */
 export function* fail(g: Game, why: string): Script {
   g.failed(why);
@@ -41,11 +59,12 @@ export function* fail(g: Game, why: string): Script {
 }
 
 /** Raggiungere un punto, eventualmente entro un tempo. */
-export function* reach(g: Game, p: V3, r: number, text: string, time = 0): Goal {
+export function* reach(g: Game, p: V3, r: number, text: string, time = 0, raw = false): Goal {
+  if (!raw) time *= rules().time;
   const end = g.time + time;
   g.objective = p;
   g.fx.marker(p);
-  while (!near(g, p, r)) {
+  while (!reached(g, p, r)) {
     if ((time && g.time > end) || g.quit) { done(g); return false; }
     g.ui.goal(text, metres(g, p) + (time ? ` · tempo ${clock(end - g.time)}` : ''));
     yield;
@@ -55,13 +74,15 @@ export function* reach(g: Game, p: V3, r: number, text: string, time = 0): Goal 
   return true;
 }
 /** Serie di checkpoint in ordine, a tempo; ogni passaggio regala qualche secondo. */
-export function* race(g: Game, pts: V3[], time: number, bonus: number, text: string): Goal {
+export function* race(g: Game, pts: V3[], time: number, bonus: number, text: string, walk = false): Goal {
+  time *= rules().time;
+  bonus = Math.round(bonus * rules().time);
   let end = g.time + time;
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i];
     g.objective = p;
-    g.fx.marker(p, i === pts.length - 1 ? 0x7dff8a : 0xffc23c, 3.2);
-    while (!near(g, p, 7.5)) {
+    g.fx.marker(p, i === pts.length - 1 ? 0x7dff8a : 0xffc23c, walk ? 1.5 : 3.2);
+    while (!reached(g, p, walk ? 3.4 : 7.5, walk)) {
       if (g.time > end || g.quit) { done(g); return false; }
       g.ui.goal(text, `Checkpoint ${i + 1} di ${pts.length} · tempo ${clock(end - g.time)}`);
       yield;
@@ -100,6 +121,7 @@ export function* anyCar(g: Game, text: string): Goal {
 }
 /** Portare un'auto a destinazione e fermarsi. */
 export function* deliver(g: Game, c: Car, p: V3, text: string, time = 0): Goal {
+  time *= rules().time;
   const end = g.time + time;
   c.marked = true;
   for (;;) {
@@ -133,6 +155,7 @@ export function* clear(g: Game, tag: string, text: string, at?: V3): Goal {
 }
 /** Raccogliere oggetti sparsi: basta passarci sopra, anche in auto. */
 export function* gather(g: Game, kind: PropKind, pts: V3[], text: string, time = 0): Goal {
+  time *= rules().time;
   const end = g.time + time;
   const items = pts.map((p) => ({ p, m: g.prop(kind, p.x, p.z, 0.7) }));
   const tot = items.length;
@@ -160,17 +183,18 @@ export function* tail(g: Game, c: Car, text: string): Goal {
   c.marked = true;
   c.sealed = true;
   c.invulnerable = true;
+  const ease = rules().time, far = Math.round(80 * (0.7 + ease * 0.3)), close = ease > 1.4 ? 8 : 11, L = 9 * ease, S = 5 * ease;
   let lost = 0, seen = 0, last = g.time;
   while (!c.arrived) {
     const dt = g.time - last, d = dist2D(g.player.pos, c.pos);
     last = g.time;
-    lost = d > 80 ? lost + dt : Math.max(0, lost - dt);
-    seen = d < 11 ? seen + dt : Math.max(0, seen - dt * 0.6);
-    if (lost > 9 || seen > 5 || g.quit) { done(g); g.ui.toast(seen > 5 ? 'Ti ha scoperto!' : 'L\'hai perso di vista'); return false; }
+    lost = d > far ? lost + dt : Math.max(0, lost - dt);
+    seen = d < close ? seen + dt : Math.max(0, seen - dt * 0.6);
+    if (lost > L || seen > S || g.quit) { done(g); g.ui.toast(seen > S ? 'Ti ha sgamato, cazzo!' : 'L\'hai perso di vista, porca miseria'); return false; }
     // se resta indietro il corriere rallenta: l'inseguimento non diventa frustrante
     c.cruise = d > 55 ? 5 : d < 20 ? 11 : 8.5;
     g.objective = c.pos;
-    g.ui.goal(text, d > 80 ? `Troppo lontano! Lo perdi tra ${Math.ceil(9 - lost)} s` : d < 11 ? `Troppo vicino! Rallenta (${Math.ceil(5 - seen)} s)` : `Distanza ${Math.round(d)} m · resta tra 11 e 80 m`);
+    g.ui.goal(text, d > far ? `Troppo lontano! Lo perdi tra ${Math.ceil(L - lost)} s` : d < close ? `Troppo vicino! Rallenta (${Math.ceil(S - seen)} s)` : `Distanza ${Math.round(d)} m · resta tra ${close} e ${far} m`);
     yield;
   }
   c.invulnerable = false;
@@ -179,7 +203,7 @@ export function* tail(g: Game, c: Car, text: string): Goal {
   return true;
 }
 /** Scortare un veicolo amico: avanza solo se la strada è libera e Leonardo è vicino. */
-export function* escort(g: Game, c: Car, p: V3, text: string, ambush: { at: V3; kinds: SoldierKind[] }[]): Goal {
+export function* escort(g: Game, c: Car, p: V3, text: string, ambush: { at: V3; kinds: GoonKind[] }[]): Goal {
   c.team = 'a';
   c.marked = true;
   c.sealed = true;
@@ -195,7 +219,7 @@ export function* escort(g: Game, c: Car, p: V3, text: string, ambush: { at: V3; 
       g.ui.banner('Agguato!');
       sfx.impact();
     }
-    const foes = g.actors.some((a) => a instanceof Soldier && a.team === 'e' && !a.dead && dist2D(a.pos, c.pos) < 30), d = dist2D(g.player.pos, c.pos);
+    const foes = g.actors.some((a) => a instanceof Goon && a.team === 'e' && !a.dead && dist2D(a.pos, c.pos) < 30), d = dist2D(g.player.pos, c.pos);
     c.cruise = foes ? 0 : d > 40 ? 0 : 6.5;
     g.objective = c.pos;
     g.ui.goal(text, foes ? `Elimina gli assalitori · veicolo ${Math.round((c.hp / c.maxHp) * 100)}%` : d > 40 ? 'Ti aspetta: torna vicino' : `Mancano ${Math.round(dist2D(c.pos, p))} m · veicolo ${Math.round((c.hp / c.maxHp) * 100)}%`);
@@ -218,8 +242,8 @@ export function* chase(g: Game, c: Car, text: string, stop = 0.3): Goal {
     const dt = g.time - last, d = dist2D(g.player.pos, c.pos);
     last = g.time;
     lost = d > 120 ? lost + dt : 0;
-    if (lost > 14 || c.gone || g.quit) { done(g); return false; }
-    c.cruise = d > 70 ? 9 : d > 35 ? 13 : 16.5;
+    if (lost > 14 * rules().time || c.gone || g.quit) { done(g); return false; }
+    c.cruise = (d > 70 ? 9 : d > 35 ? 13 : 16.5) / (0.6 + rules().time * 0.4);
     g.objective = c.pos;
     g.ui.goal(text, `${Math.round(d)} m · resistenza ${Math.round(Math.max(0, (c.hp / c.maxHp - stop) / (1 - stop)) * 100)}% · speronala o spara${lost ? ' · LA PERDI!' : ''}`);
     yield;
@@ -231,7 +255,10 @@ export function* chase(g: Game, c: Car, text: string, stop = 0.3): Goal {
   return true;
 }
 /** Restare in zona finché il lavoro non è finito, respingendo chi arriva. */
-export function* hold(g: Game, p: V3, r: number, secs: number, text: string, kinds: SoldierKind[], tag: string, every = 11, max = 9): Goal {
+export function* hold(g: Game, p: V3, r: number, secs: number, text: string, kinds: GoonKind[], tag: string, every = 11, max = 9): Goal {
+  secs *= rules().hold;
+  every *= 0.7 + rules().time * 0.3;
+  max = Math.max(3, Math.round(max * rules().foes));
   let k = 0, last = g.time, next = g.time + 1.5;
   while (k < secs) {
     if (g.quit) { done(g); return false; }
@@ -259,10 +286,10 @@ export function hunter(g: Game, tag: string, kind: CarKind = 'suv') {
   c.team = 'e';
   c.sealed = true;
   c.lawful = false;
-  c.hp = c.maxHp = 190;
-  c.name = 'Auto di Ferro';
+  c.hp = c.maxHp = Math.round(190 * rules().foeHp);
+  c.name = 'Auto degli Zero9';
   c.bounty = 350;
-  const crew = [0, 1].map(() => { const s = g.soldier('corridore', q.x, q.z, true); s.riding = c; s.hidden = true; s.root.visible = false; return s; });
+  const crew = (rules().foes < 0.6 ? [0] : [0, 1]).map(() => { const s = g.goon('rapido', q.x, q.z, true); s.riding = c; s.hidden = true; s.root.visible = false; return s; });
   let t = 0;
   g.task(() => {
     if (c.dead || c.gone) { for (const s of crew) if (s.riding === c) s.gone = true; return true; }
@@ -273,6 +300,7 @@ export function hunter(g: Game, tag: string, kind: CarKind = 'suv') {
       c.driver = 'nessuno';
       c.team = 'n';
       c.sealed = false;
+      c.keep = false;
       c.tag = '';
       crew.forEach((s, i) => {
         s.riding = null; s.hidden = false; s.root.visible = true; s.tag = tag;
@@ -289,7 +317,7 @@ export function hunter(g: Game, tag: string, kind: CarKind = 'suv') {
   return c;
 }
 export function refill(g: Game, n: number) {
-  const have = g.actors.filter((a) => a instanceof Soldier && a.team === 'a' && !a.dead && !a.post).length;
+  const have = g.actors.filter((a) => a instanceof Goon && a.team === 'a' && !a.dead && !a.post).length;
   if (have < n) g.allies(n - have);
 }
 export function supplies(g: Game, x: number, z: number) {

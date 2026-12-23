@@ -1,4 +1,4 @@
-﻿import { geoNaturalEarth1, geoPath, geoCentroid, geoGraticule10 } from 'd3-geo';
+import { geoNaturalEarth1, geoPath, geoCentroid, geoGraticule10 } from 'd3-geo';
 import type { Feature, Geometry, Polygon, MultiPolygon } from 'geojson';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import { COUNTRIES, CONTINENTS, type Continent, type Country } from './countries';

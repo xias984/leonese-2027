@@ -1,15 +1,17 @@
-﻿import * as THREE from 'three';
+import * as THREE from 'three';
 import { Colliders, Nav, type Box } from './physics';
 import { RC, phase } from './roads';
 import { CARS, paintFor, type CarKind } from './carmodels';
 import { save } from './weapons';
 import { MAT, Sculpt, instantiate, rng, tile, v3, type V3 } from './util';
 import * as T from './textures';
+import { Props, type PaneDef, type PropDef, type PropType } from './props';
+import { outward, siteAt, type Door, type Ladder } from './sites';
 
 export interface Parked { kind: CarKind; color: number; x: number; z: number; yaw: number }
 type Quads = { p: number[]; u: number[] };
 export interface GameMap {
-  kind: 'citta' | 'piscina';
+  kind: 'citta' | 'piscina' | 'interno';
   group: THREE.Group;
   col: Colliders;
   nav: Nav;
@@ -31,6 +33,11 @@ export interface GameMap {
   /** Luci dei semafori: [nord-sud, est-ovest] × [rosso, giallo, verde]. */
   signals?: THREE.MeshBasicMaterial[][];
   gate?: { mesh: THREE.Group; box: Box };
+  /** Pali, panchine, cassonetti, vetrine: tutto ciò che un'auto può sfasciare. */
+  props?: Props;
+  /** Porte dei negozi e scale verso i tetti. */
+  doors: Door[];
+  ladders: Ladder[];
   rebake(): void;
 }
 
@@ -41,12 +48,14 @@ export const PIAZZA = v3(-29, 0, -29);
 export const SPOTS = {
   officina: v3(52.6, 0, 36), gara: v3(5.6, 0, 84), furto: v3(63.4, 0, 24), scorta: v3(-52.6, 0, -24), corriere: v3(-32, 0, 63.4),
   bersaglio: v3(32, 0, -52.6), difesa: v3(-63.4, 0, 32), consegne: v3(-24, 0, 5.4), avamposto: v3(5.4, 0, -88), blindato: v3(92, 0, 63.4),
-  piazza: v3(-26, 0, -12.5),
+  piazza: v3(-26, 0, -12.5), pesca: v3(-20, 0, 121.4), jogging: v3(87, 0, 5.4), gatti: v3(-80, 0, 5.4),
 };
 const PITCH = 58, HB = 22;
 const BC = [-87, -29, 29, 87];
 const NS = ['Lungomare Ovest', 'Via della Roccaforte', 'Corso Leonese', 'Via dei Mille', 'Lungomare Est'];
 const EW = ['Viale del Faro', 'Via Bastione', 'Via Vecchia', 'Via del Mercato', 'Banchina del Porto'];
+/** Raccoglie la decorazione scartata, senza mai disegnarla. */
+const WASTE = new Sculpt(true);
 const ZONE: Record<string, string> = { '0,0': 'Roccaforte', '3,0': 'Eliporto', '1,1': 'Piazza Leonardo', '3,2': 'Parco delle Palme', '2,3': 'Scalo Merci' };
 
 class Builder {
@@ -58,7 +67,12 @@ class Builder {
   signs: Quads;
   plates: Quads = { p: [], u: [] };
   tags: Quads = { p: [], u: [] };
+  defs: PropDef[] = [];
+  panes: PaneDef[] = [];
+  models = new Map<string, Sculpt>();
   parks: Parked[] = [];
+  doors: Door[] = [];
+  ladders: Ladder[] = [];
   /** Preset basso: niente mappe delle normali. */
   fine = save.d.quality !== 'bassa';
   pools: THREE.BufferGeometry[] = [];
@@ -79,6 +93,13 @@ class Builder {
   }
   solid(cx: number, cz: number, w: number, d: number, h: number, y0 = 0) {
     return this.col.add(cx, cz, w, d, y0, h);
+  }
+  /** Oggetto che può cedere: il modello, con la base nell'origine, si scolpisce una volta sola per chiave. */
+  prop(t: PropType, key: string, x: number, y: number, z: number, yaw: number, box: Box, make: (s: Sculpt) => void, k = 1) {
+    if (!this.models.has(key)) { const s = new Sculpt(); make(s); this.models.set(key, s); }
+    const d: PropDef = { t, key, x, y, z, yaw, s: k, box };
+    this.defs.push(d);
+    return d;
   }
   /** Facciata con UV in metri. dir: 0 +z, 1 +x, 2 -z, 3 -x */
   wall(st: number, cx: number, cz: number, w: number, d: number, y0: number, y1: number, ou: number) {
@@ -107,7 +128,8 @@ class Builder {
   building(cx: number, cz: number, w: number, d: number, floors: number, st: number, shops = true) {
     const { s, r } = this;
     const base = 4.2, h = base + floors * 3.2;
-    this.solid(cx, cz, w + 0.3, d + 0.3, h);
+    this.solid(cx, cz, w + 0.3, d + 0.3, h + 0.25);
+    let ladder = false;
     this.mrect('#23262b', cx, cz, w, d);
     this.wall(st, cx, cz, w, d, base, h, Math.floor(r() * 8));
     const stone = [0x6d625a, 0x8a7458, 0x66645f, 0x85695a, 0x24282c, 0x80796a][st];
@@ -122,14 +144,20 @@ class Builder {
       const len = dir % 2 ? d : w, off = (dir % 2 ? w : d) / 2 + 0.16;
       const at = (t: number, o: number): [number, number] => [cx + nx * (off + o) + nz * t, cz + nz * (off + o) - nx * t];
       const rot: [number, number, number] = [0, (dir * Math.PI) / 2, 0];
+      // davanti a una vetrina o a una scala la decorazione casuale finisce in un blocco a perdere: la città resta identica
+      const site = shops ? siteAt(cx, cz, w, d, dir) : null;
+      const real = this.s, clear = (t: number, m: number) => { this.s = site && Math.abs(t - site.t) < m ? WASTE : real; return this.s; };
+      if (site?.shop) this.front(site.shop, at, site.t, dir, rot);
+      if (site?.view) { ladder = true; this.ladder(site.view, at, site.t, dir, rot, h); }
       const bays = Math.max(1, Math.floor(len / 4.6));
       for (let b = 0; b < bays; b++) {
         const t = (b + 0.5 - bays / 2) * (len / bays);
         const [x, z] = at(t, 0);
+        const s = clear(t, 5.4);
         const k = r();
         const ww = len / bays - 1.1;
         if (k < 0.42) {
-          s.box('glass', 0x1a2228, ww, 2.5, 0.1, x, 1.75, z, rot);
+          if (s === real) this.panes.push({ x, y: 1.75, z, w: ww, h: 2.5, yaw: rot[1], shop: false });
           // vetrina illuminata dall'interno
           if (r() < 0.55) s.box('glow', [0xffc98a, 0xffe2b8, 0xa8d8ff][Math.floor(r() * 3)], ww - 0.5, 0.35, 0.06, ...((p: [number, number]) => [p[0], 2.72, p[1]] as [number, number, number])(at(t, 0.04)), rot, 0.55);
           s.box('matte', 0x2d2a27, ww + 0.2, 0.5, 0.2, x, 0.4, z, rot);
@@ -147,13 +175,14 @@ class Builder {
           s.box('cloth', c, ww + 0.4, 0.07, 1.4, ax, 3.05, az, [0.32, rot[1], 0]);
         }
       }
-      if (r() < 0.2) { const [x, z] = at((r() - 0.5) * len * 0.5, 0.1); this.sign(Math.floor(r() * T.WALLS.length), x, 0.7, z, 5, 1.25, dir, this.tags, T.WALLS.length); }
+      this.s = real;
+      if (r() < 0.2) { const [x, z] = at((r() - 0.5) * len * 0.5, 0.1), k = Math.floor(r() * T.WALLS.length); if (!site) this.sign(k, x, 0.7, z, 5, 1.25, dir, this.tags, T.WALLS.length); }
       // pluviale: spezza le facciate e sporca lo spigolo
       { const [x, z] = at(len / 2 - 0.5, 0); s.cyl('metal', 0x4c4640, 0.07, 0.07, h - 0.4, x, h / 2, z, undefined, 6); }
       if (shops && r() < 0.62) {
         const [x, z] = at((r() - 0.5) * len * 0.3, 0.12);
-        const sw = Math.min(7, len * 0.55);
-        this.sign(Math.floor(r() * T.SIGNS.length), x, 3.28, z, sw, 0.85, dir);
+        const sw = Math.min(7, len * 0.55), k = Math.floor(r() * T.SIGNS.length);
+        if (!site) this.sign(k, x, 3.28, z, sw, 0.85, dir);
       }
       // balconi e climatizzatori
       if (st !== 4)
@@ -161,7 +190,7 @@ class Builder {
           for (let b = 0; b < Math.round(len / 3); b++) {
             const q = r();
             const t = (b + 0.5 - Math.round(len / 3) / 2) * (len / Math.round(len / 3));
-            const y = base + f * 3.2;
+            const y = base + f * 3.2, s = clear(t, site?.view ? 3 : 0);
             if (q < 0.07) {
               const [x, z] = at(t, 0.35);
               s.box('matte', 0x6c665c, 2.4, 0.14, 1, x, y + 0.25, z, rot);
@@ -179,10 +208,14 @@ class Builder {
     }
     // tetto
     const top = h + 0.25;
+    if (ladder)
+      for (const [px, pz, pw, pd] of [[cx, cz - d / 2, w + 0.4, 0.4], [cx, cz + d / 2, w + 0.4, 0.4], [cx - w / 2, cz, 0.4, d], [cx + w / 2, cz, 0.4, d]]) this.solid(px, pz, pw, pd, h + 1.05, h);
     const n = 2 + Math.floor(r() * 3);
     for (let i = 0; i < n; i++) {
       const x = cx + (r() - 0.5) * (w - 5), z = cz + (r() - 0.5) * (d - 5);
       const k = r();
+      // sui tetti visitabili resta libero lo spazio per passeggiare
+      const s = ladder ? WASTE : this.s;
       if (k < 0.4) {
         s.box('metal', 0x77797a, 2.2, 1.2, 1.6, x, top + 0.6, z);
         s.cyl('matte', 0x2a2a2a, 0.5, 0.5, 0.1, x, top + 1.24, z);
@@ -200,15 +233,55 @@ class Builder {
     }
     return h;
   }
+  /** Vetrina moderna con pensilina, filo di luce e porta automatica. */
+  private front(q: { id: Door['id']; sign: string; fg: string; bg: string }, at: (t: number, o: number) => [number, number], t: number, dir: number, rot: [number, number, number]) {
+    const { s } = this, lit = new THREE.Color(q.fg).getHex();
+    const box = (m: Parameters<Sculpt['box']>[0], c: number, w: number, h: number, d: number, l: number, y: number, o: number, gain = 1) => { const [x, z] = at(t + l, o); s.box(m, c, w, h, d, x, y, z, rot, gain); };
+    box('matte', 0x15171a, 7, 4.1, 0.24, 0, 2.05, 0.02);
+    for (const l of [-2.2, 2.2]) {
+      const [gx, gz] = at(t + l, 0.31);
+      this.panes.push({ x: gx, y: 1.62, z: gz, w: 2.4, h: 2.3, yaw: rot[1], shop: true });
+      box('metal', 0x24272a, 2.5, 2.5, 0.05, l, 1.65, 0.13);
+      box('glow', 0xffe9cc, 2.3, 2.2, 0.03, l, 1.62, 0.16, 0.5);
+      box('glow', lit, 2.3, 0.06, 0.04, l, 2.68, 0.17, 1.8);
+      box('metal', 0x24272a, 0.05, 2.2, 0.06, l, 1.62, 0.2);
+      box('metal', 0x2c2f33, 2.5, 0.35, 0.3, l, 0.34, 0.2);
+      // merce in controluce
+      for (let i = -2; i <= 2; i++) { const q = 0.4 + ((i * 7 + 21) % 5) * 0.14; box('matte', [0x3a2a30, 0x26343c, 0x40382a][(i + 6) % 3], 0.26, q, 0.12, l + i * 0.42, 0.51 + q / 2, 0.22); }
+    }
+    box('metal', 0x34383c, 1.7, 2.9, 0.2, 0, 1.55, 0.1);
+    box('glow', 0xffe2bd, 1.3, 2.5, 0.05, 0, 1.4, 0.2, 0.55);
+    box('metal', 0x24272a, 0.05, 2.5, 0.08, 0, 1.4, 0.23);
+    for (const l of [-0.74, 0.74]) box('glow', lit, 0.05, 2.7, 0.06, l, 1.5, 0.24, 2.2);
+    box('matte', 0x1c1e21, 7.2, 0.26, 1.5, 0, 3.25, 0.8);
+    box('glow', lit, 7.2, 0.05, 0.05, 0, 3.14, 1.54, 2.4);
+    const [bx, bz] = at(t, 0.62), yaw = rot[1];
+    this.board([q.sign], q.fg, q.bg, bx, 3.95, bz, 5.6, 1, yaw, 1.3);
+    const [px, pz] = at(t, 1.35);
+    this.doors.push({ id: q.id, p: v3(px, 0.16, pz), out: outward(dir), yaw });
+    this.mrect(q.fg, px, pz, 5, 5);
+  }
+  /** Scala antincendio fino al tetto panoramico, con cannocchiale in cima. */
+  private ladder(q: { id: string; name: string }, at: (t: number, o: number) => [number, number], t: number, dir: number, rot: [number, number, number], h: number) {
+    const { s } = this;
+    for (const l of [-0.32, 0.32]) { const [x, z] = at(t + l, 0.22); s.box('metal', 0xc9822a, 0.06, h + 1.3, 0.06, x, (h + 1.3) / 2 + 0.2, z, rot); }
+    for (let y = 0.5; y < h + 1.2; y += 0.38) { const [x, z] = at(t, 0.22); s.box('metal', 0x8d6424, 0.62, 0.04, 0.05, x, y, z, rot); }
+    { const [x, z] = at(t, 0.1); s.box('glow', 0xffc23c, 0.5, 0.5, 0.05, x, 2.9, z, [0, rot[1], Math.PI / 4], 1.3); }
+    const top = h + 0.25, [bx, bz] = at(t, 0.62), [rx, rz] = at(t, -1.7), [sx, sz] = at(t + 2.2, -1.1), o = outward(dir);
+    s.cyl('metal', 0x2f5a6b, 0.07, 0.13, 1.25, sx, top + 0.62, sz);
+    s.cyl('metal', 0x3d7488, 0.1, 0.14, 0.62, sx, top + 1.36, sz, [Math.PI / 2 - 0.12, rot[1], 0]);
+    for (const l of [-3, 5]) { const [x, z] = at(t + l, -1.4); s.box('matte', 0x5b4026, 1.8, 0.1, 0.5, x, top + 0.45, z, rot); s.box('metal', 0x24272a, 1.5, 0.4, 0.08, x, top + 0.22, z, rot); }
+    this.ladders.push({ id: q.id, name: q.name, base: v3(bx, 0.16, bz), roof: v3(rx, top, rz), scope: v3(sx, top, sz), out: o, yaw: rot[1], top });
+  }
   lamp(x: number, z: number, dx: number, dz: number) {
-    const s = this.s;
-    s.cyl('metal', 0x23282a, 0.07, 0.12, 6.4, x, 3.3, z, undefined, 8);
-    s.cyl('metal', 0x23282a, 0.2, 0.24, 0.7, x, 0.4, z, undefined, 8);
-    const l = 1.7, a = Math.atan2(dx, dz);
-    s.box('metal', 0x23282a, 0.09, 0.09, l, x + (dx * l) / 2, 6.45, z + (dz * l) / 2, [0, a, 0]);
-    s.box('metal', 0x2c3133, 0.36, 0.14, 0.8, x + dx * l, 6.42, z + dz * l, [0, a, 0]);
-    s.box('lamp', 0xffb765, 0.28, 0.05, 0.66, x + dx * l, 6.33, z + dz * l, [0, a, 0]);
-    this.col.add(x, z, 0.3, 0.3, 0, 6.4);
+    const l = 1.7, d = this.prop('lampione', 'lampione', x, 0, z, Math.atan2(dx, dz), this.col.add(x, z, 0.3, 0.3, 0, 6.4), (s) => {
+      s.cyl('metal', 0x23282a, 0.07, 0.12, 6.4, 0, 3.3, 0, undefined, 8);
+      s.cyl('metal', 0x23282a, 0.2, 0.24, 0.7, 0, 0.4, 0, undefined, 8);
+      s.box('metal', 0x23282a, 0.09, 0.09, l, 0, 6.45, l / 2);
+      s.box('metal', 0x2c3133, 0.36, 0.14, 0.8, 0, 6.42, l);
+      s.box('lamp', 0xffb765, 0.28, 0.05, 0.66, 0, 6.33, l);
+    });
+    d.lamp = this.lamps.length;
     this.lamps.push(v3(x + dx * l, 6.1, z + dz * l));
   }
   palm(x: number, z: number, h: number) {
@@ -234,31 +307,67 @@ class Builder {
     this.col.add(x, z, 0.5, 0.5, 0, h);
   }
   jersey(x: number, z: number, rot: boolean, len = 3) {
-    const r: [number, number, number] = [0, rot ? Math.PI / 2 : 0, 0];
-    this.s.box('matte', 0x8b8a84, len, 0.35, 0.65, x, 0.18, z, r);
-    this.s.box('matte', 0x97958e, len, 0.8, 0.32, x, 0.72, z, r);
-    this.s.box('matte', 0xa0432d, len * 0.96, 0.16, 0.34, x, 0.9, z, r);
-    this.solid(x, z, rot ? 0.65 : len, rot ? len : 0.65, 1.1);
+    this.prop('barriera', `barriera${len}`, x, 0, z, rot ? Math.PI / 2 : 0, this.solid(x, z, rot ? 0.65 : len, rot ? len : 0.65, 1.1), (s) => {
+      s.box('matte', 0x8b8a84, len, 0.35, 0.65, 0, 0.18, 0);
+      s.box('matte', 0x97958e, len, 0.8, 0.32, 0, 0.72, 0);
+      s.box('matte', 0xa0432d, len * 0.96, 0.16, 0.34, 0, 0.9, 0);
+    });
   }
   sandbags(x: number, z: number, rot: boolean, len = 4) {
-    const { s, r } = this;
-    for (let j = 0; j < 4; j++)
-      for (let i = 0; i < len / 0.62; i++) {
-        const t = (i + (j % 2) * 0.5) * 0.62 - len / 2 + 0.2;
-        s.sph('matte', r() > 0.5 ? 0x7d7051 : 0x6b6147, 0.34, x + (rot ? 0 : t), 0.16 + j * 0.27, z + (rot ? t : 0), rot ? [0.85, 0.5, 1.05] : [1.05, 0.5, 0.85], 8);
-      }
-    this.solid(x, z, rot ? 0.65 : len, rot ? len : 0.65, 1.15);
+    const { r } = this;
+    // fioriera di cemento: stessa copertura di un muretto, ma da città
+    this.prop('fioriera', `fioriera${len}`, x, 0, z, rot ? Math.PI / 2 : 0, this.solid(x, z, rot ? 0.65 : len, rot ? len : 0.65, 1.15), (s) => {
+      s.box('matte', 0x6f7174, len, 0.72, 0.62, 0, 0.36, 0);
+      s.box('matte', 0x2b2118, len - 0.14, 0.06, 0.48, 0, 0.73, 0);
+      s.box('glow', 0xffb45a, len - 0.3, 0.025, 0.64, 0, 0.12, 0, undefined, 0.7);
+      for (let i = 0; i < len / 0.42; i++) s.sph('matte', i % 3 ? 0x3e5e2e : 0x557538, 0.24 + ((i * 5) % 8) * 0.01, (i + 0.5) * 0.42 - len / 2, 0.92, 0, [1, 0.9, 1], 7);
+    });
+    // la sequenza casuale della città non deve cambiare
+    for (let i = 0; i < len / 0.42; i++) { r(); r(); }
   }
   crate(x: number, z: number, k = 1.3, y = 0) {
-    const s = this.s;
-    s.box('matte', 0x6a5638, k, k, k, x, y + k / 2, z);
-    for (const o of [-1, 1])
-      for (const q of [-1, 1]) {
-        s.box('matte', 0x4a3c27, k + 0.06, 0.13, 0.13, x, y + k / 2 + (o * k) / 2.1, z + (q * k) / 2);
-        s.box('matte', 0x4a3c27, 0.13, 0.13, k + 0.06, x + (q * k) / 2, y + k / 2 + (o * k) / 2.1, z);
-        s.box('matte', 0x4a3c27, 0.13, k, 0.13, x + (o * k) / 2, y + k / 2, z + (q * k) / 2);
+    this.prop('cassa', 'cassa', x, y, z, 0, this.solid(x, z, k, k, y + k, y), (s) => {
+      s.box('matte', 0x6a5638, 1, 1, 1, 0, 0.5, 0);
+      for (const o of [-1, 1])
+        for (const q of [-1, 1]) {
+          s.box('matte', 0x4a3c27, 1.05, 0.1, 0.1, 0, 0.5 + o * 0.476, q * 0.5);
+          s.box('matte', 0x4a3c27, 0.1, 0.1, 1.05, q * 0.5, 0.5 + o * 0.476, 0);
+          s.box('matte', 0x4a3c27, 0.1, 1, 0.1, o * 0.5, 0.5, q * 0.5);
+        }
+    }, k);
+  }
+  /** Cassonetti e muretti sul bordo dei marciapiedi, lontano da porte, scale e luoghi delle attività. Sorteggio a parte: il resto della città non si sposta. */
+  streetStuff() {
+    const q = rng(77027), avoid = [...this.doors.map((d) => d.p), ...this.ladders.map((l) => l.base)], spots = Object.values(SPOTS);
+    for (const bx of BC)
+      for (const bz of BC) {
+        if ((bx === -87 && bz === -87) || (bx === 87 && bz === -87) || (bx === 29 && bz === 87)) continue;
+        for (let sd = 0; sd < 4; sd++)
+          for (const half of [-1, 1]) {
+            const k = q(), t = half * (3 + q() * 9), wall = k < 0.4, len = wall ? 3.2 : 1.9, o = wall ? 21.4 : 21;
+            if (k > 0.72) continue;
+            const vert = sd % 2 === 0, sg = sd < 2 ? 1 : -1, x = bx + (vert ? sg * o : t), z = bz + (vert ? t : sg * o);
+            const w = (vert ? (wall ? 0.4 : 1.1) : len) / 2, d = (vert ? len : wall ? 0.4 : 1.1) / 2;
+            if (avoid.some((p) => Math.hypot(p.x - x, p.z - z) < 6) || spots.some((p) => Math.hypot(p.x - x, p.z - z) < 8)) continue;
+            if (this.col.boxes.some((b) => b.x0 < x + w + 0.9 && b.x1 > x - w - 0.9 && b.z0 < z + d + 0.9 && b.z1 > z - d - 0.9)) continue;
+            const yaw = vert ? Math.PI / 2 : 0;
+            if (wall)
+              this.prop('muretto', 'muretto', x, 0.15, z, yaw, this.solid(x, z, w * 2, d * 2, 0.95, 0), (s) => {
+                s.box('matte', 0x8f4c35, len, 0.66, 0.34, 0, 0.33, 0);
+                for (const y of [0.17, 0.34, 0.51]) s.box('matte', 0x6d3a29, len + 0.01, 0.02, 0.35, 0, y, 0);
+                s.box('matte', 0xa8a297, len + 0.08, 0.1, 0.44, 0, 0.71, 0);
+              });
+            else
+              this.prop('cassonetto', k < 0.56 ? 'cassonettoV' : 'cassonettoG', x, 0.15, z, yaw, this.solid(x, z, w * 2, d * 2, 1.5, 0), (s) => {
+                const c = k < 0.56 ? 0x2c5140 : 0x8f6a20;
+                s.rbox('gloss', c, 1.86, 1, 1, 0, 0.68, 0, 0.07);
+                s.rbox('gloss', 0x24282b, 1.9, 0.14, 1.06, 0, 1.24, 0, 0.05);
+                s.box('metal', 0x5b6063, 1.98, 0.07, 0.07, 0, 0.98, 0.52);
+                for (const a of [-0.75, 0.75]) for (const b of [-0.36, 0.36]) s.cyl('matte', 0x101112, 0.1, 0.1, 0.09, a, 0.1, b, [0, 0, Math.PI / 2], 8);
+                s.box('matte', 0xd8d4c8, 0.4, 0.4, 0.02, 0, 0.72, 0.505);
+              });
+          }
       }
-    this.solid(x, z, k, k, y + k, y);
   }
   container(x: number, z: number, rot: boolean, c: number, y = 0) {
     const s = this.s, L = 6.2, W = 2.5, H = 2.6;
@@ -305,7 +414,7 @@ class Builder {
     this.g.add(m);
     return m;
   }
-  finish(kind: GameMap['kind'], bx: number, bz: number, o: Pick<GameMap, 'ground' | 'inWater' | 'place' | 'waters' | 'road' | 'signals'>, navBlock?: (x: number, z: number) => boolean): GameMap {
+  finish(kind: 'citta' | 'piscina', bx: number, bz: number, o: Pick<GameMap, 'ground' | 'inWater' | 'place' | 'waters' | 'road' | 'signals'>, navBlock?: (x: number, z: number) => boolean): GameMap {
     const facadeMats = T.facades().map((f, i) => {
       const m = new THREE.MeshStandardMaterial({ map: f.map, emissiveMap: f.glow, emissive: 0xffffff, emissiveIntensity: 0.5, roughnessMap: f.surf, metalnessMap: f.surf, roughness: 1, metalness: 1, normalMap: this.fine ? f.normal : null });
       const W = this.walls[i];
@@ -328,16 +437,17 @@ class Builder {
       this.g.add(new THREE.Mesh(g, signMat));
     }
     const flat = (q: Quads, map: THREE.Texture, lit: boolean) => {
-      if (!q.p.length) return;
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(q.p, 3));
+      if (!q.p.length) return null;
+      const g = new THREE.BufferGeometry(), pos = new THREE.Float32BufferAttribute(q.p, 3);
+      g.setAttribute('position', pos);
       g.setAttribute('uv', new THREE.Float32BufferAttribute(q.u, 2));
       g.computeVertexNormals();
       const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, roughness: 0.8, transparent: !lit, depthWrite: lit, polygonOffset: true, polygonOffsetFactor: -2 }));
       m.receiveShadow = true;
       this.g.add(m);
+      return pos;
     };
-    flat(this.plates, T.plates([...NS, ...EW]), true);
+    const plates = flat(this.plates, T.plates([...NS, ...EW]), true);
     flat(this.tags, T.graffiti(), false);
     const poolMat = new THREE.MeshBasicMaterial({ map: T.softDisc(), color: 0xff9a45, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false });
     const disc = new THREE.InstancedMesh(new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), poolMat, Math.max(1, this.lamps.length));
@@ -345,16 +455,18 @@ class Builder {
     disc.count = this.lamps.length;
     disc.frustumCulled = false;
     this.g.add(disc);
+    const props = new Props(this.g, this.defs, this.panes, this.models, this.col, this.lamps, disc, plates);
     this.g.add(instantiate(tile(this.s.bake(), 58)));
     const nav = new Nav(this.half);
     const rebake = () => nav.bake(this.col, navBlock, bx, bz);
     rebake();
-    return { kind, group: this.g, col: this.col, nav, bx, bz, lamps: this.lamps, facadeMats, signMat, poolMat, parks: this.parks, mini: this.mini, miniScale: this.ms, rebake, ...o };
+    return { kind, group: this.g, col: this.col, nav, bx, bz, lamps: this.lamps, facadeMats, signMat, poolMat, parks: this.parks, doors: this.doors, ladders: this.ladders, mini: this.mini, miniScale: this.ms, rebake, props, ...o };
   }
 }
 
 function waterMat(color: number, rep: number, opacity = 1) {
   const n = T.waterNormal().clone();
+  n.userData = {};
   n.repeat.set(rep, rep);
   return new THREE.MeshStandardMaterial({ color, roughness: 0.12, metalness: 0.25, normalMap: n, normalScale: new THREE.Vector2(rep > 20 ? 0.22 : 0.5, rep > 20 ? 0.22 : 0.5), transparent: opacity < 1, opacity });
 }
@@ -414,31 +526,35 @@ export function buildCity(): GameMap {
     }
   }
   // semafori e targhe con i nomi delle vie
-  const bulbs: [number, number, number, number][][] = [[], []];
+  const bulbs: [number, number, number, number][][] = [[], []], poles: PropDef[][] = [[], []];
   RC.forEach((c, i) => RC.forEach((q, j) => {
     for (const [sx, sz, vert, dir] of [[-1, -1, 1, 2], [1, 1, 1, 0], [1, -1, 0, 1], [-1, 1, 0, 3]] as const) {
       const x = c + sx * 7.8, z = q + sz * 7.8;
       if (Math.abs(x) > 123 || Math.abs(z) > 123) continue;
       const nx = [0, 1, 0, -1][dir], nz = [1, 0, -1, 0][dir];
-      s.cyl('metal', 0x24292b, 0.06, 0.08, 3.9, x, 2, z, undefined, 7);
-      s.rbox('matte', 0x111416, 0.34, 1, 0.3, x + nx * 0.12, 3.5, z + nz * 0.12, 0.06, [0, (dir * Math.PI) / 2, 0]);
-      for (let k = 0; k < 3; k++) {
-        s.box('matte', 0x111416, 0.26, 0.03, 0.16, x + nx * 0.34, 3.95 - k * 0.3, z + nz * 0.34, [0, (dir * Math.PI) / 2, 0]);
-        bulbs[vert ? 0 : 1].push([x + nx * 0.28, 3.8 - k * 0.3, z + nz * 0.28, dir]);
-      }
-      b.col.add(x, z, 0.22, 0.22, 0, 4);
+      const pole = b.prop('semaforo', dir === 0 ? 'semaforoT' : 'semaforo', x, 0, z, (dir * Math.PI) / 2, b.col.add(x, z, 0.22, 0.22, 0, 4), (s) => {
+        s.cyl('metal', 0x24292b, 0.06, 0.08, 3.9, 0, 2, 0, undefined, 7);
+        s.rbox('matte', 0x111416, 0.34, 1, 0.3, 0, 3.5, 0.12, 0.06);
+        for (let k = 0; k < 3; k++) s.box('matte', 0x111416, 0.26, 0.03, 0.16, 0, 3.95 - k * 0.3, 0.34);
+        if (dir !== 0) return;
+        s.box('metal', 0x8b8d8e, 0.03, 0.36, 1.7, 0, 2.85, 0.9);
+        s.box('metal', 0x8b8d8e, 1.7, 0.36, 0.03, 0.9, 2.45, 0);
+      });
+      poles[vert ? 0 : 1].push(pole);
+      for (let k = 0; k < 3; k++) bulbs[vert ? 0 : 1].push([x + nx * 0.28, 3.8 - k * 0.3, z + nz * 0.28, dir]);
       if (dir === 0) {
-        s.box('metal', 0x8b8d8e, 0.03, 0.36, 1.7, x, 2.85, z + 0.9);
-        s.box('metal', 0x8b8d8e, 1.7, 0.36, 0.03, x + 0.9, 2.45, z);
+        const p0 = b.plates.p.length;
         for (const e of [1, 3]) b.sign(i, x + (e === 1 ? 0.03 : -0.03), 2.68, z + 0.9, 1.66, 0.34, e, b.plates, 10);
         for (const e of [0, 2]) b.sign(5 + j, x + 0.9, 2.28, z + (e ? -0.03 : 0.03), 1.66, 0.34, e, b.plates, 10);
+        pole.plate = [p0, b.plates.p.length];
       }
     }
   }));
-  const signals = bulbs.map((list) => [0, 1, 2].map((k) => {
+  const signals = bulbs.map((list, h) => [0, 1, 2].map((k) => {
     const m = new THREE.MeshBasicMaterial({ color: 0x111111 }), pick = list.filter((_, n) => n % 3 === k);
     const im = new THREE.InstancedMesh(new THREE.CircleGeometry(0.1, 12), m, pick.length);
     pick.forEach(([x, y, z, d], n) => im.setMatrixAt(n, new THREE.Matrix4().makeRotationY((d * Math.PI) / 2).setPosition(x, y, z)));
+    poles[h].forEach((p, n) => (p.bulbs ??= []).push([im, n]));
     im.frustumCulled = false;
     b.g.add(im);
     return m;
@@ -492,7 +608,7 @@ export function buildCity(): GameMap {
     for (const q of [-2.5, 2.5]) s.box('glow', 0xfff0cc, 0.12, 0.05, 1.2, ox, 3.46, z + q, undefined, 1.6);
   }
   // portali con le indicazioni, sopra le corsie
-  for (const [x, z, yaw, l] of [[0, 29, 0, ['↑ PIAZZA LEONARDO', '← ROCCAFORTE']], [-29, 58, Math.PI / 2, ['↑ PORTO', '← OFFICINA MARA']], [58, -29, Math.PI, ['↑ OFFICINA MARA', '→ PIAZZA']], [29, -58, -Math.PI / 2, ['↑ ELIPORTO', '← FARO']]] as [number, number, number, string[]][]) {
+  for (const [x, z, yaw, l] of [[0, 29, 0, ['↑ PIAZZA LEONARDO', '← ROCCAFORTE']], [-29, 58, Math.PI / 2, ['↑ PORTO', '← VOLT MOTORS']], [58, -29, Math.PI, ['↑ OFFICINA MARA', '→ PIAZZA']], [29, -58, -Math.PI / 2, ['↑ ELIPORTO', '← FARO']]] as [number, number, number, string[]][]) {
     b.board(l, '#f3f1e6', '#1d5a3c', x, 6.4, z, 7, 1.9, yaw);
     for (const q of [-7.4, 7.4]) {
       const px = x + Math.cos(yaw) * q, pz = z - Math.sin(yaw) * q;
@@ -521,20 +637,26 @@ export function buildCity(): GameMap {
       for (let q = 0; q < 4; q++) {
         const px = x + (q % 2 ? 1 : -1) * 20.6, pz = z + (r() - 0.5) * 30;
         const k = r();
+        if ([...b.doors.map((q) => q.p), ...b.ladders.map((q) => q.base)].some((q) => Math.hypot(q.x - px, q.z - pz) < 4.5)) continue;
         if (k < 0.35) {
-          s.cyl('metal', 0x2f4a3b, 0.32, 0.28, 0.95, px, 0.62, pz);
-          s.cyl('metal', 0x1c2a22, 0.34, 0.34, 0.08, px, 1.12, pz);
-          b.solid(px, pz, 0.6, 0.6, 1.1);
-          for (let e = 0; e < 3; e++) s.sph('gloss', 0x141517, 0.26, px + (r() - 0.5) * 0.9, 0.36, pz + 0.7 + r() * 0.5, [1, 0.85, 1], 8);
+          b.prop('cestino', 'cestino', px, 0.15, pz, 0, b.solid(px, pz, 0.6, 0.6, 1.1), (s) => {
+            s.cyl('metal', 0x2f4a3b, 0.32, 0.28, 0.95, 0, 0.47, 0);
+            s.cyl('metal', 0x1c2a22, 0.34, 0.34, 0.08, 0, 0.97, 0);
+            for (const [ex, ez] of [[-0.25, 0.75], [0.2, 0.95], [0.1, 0.72]]) s.sph('gloss', 0x141517, 0.26, ex, 0.21, ez, [1, 0.85, 1], 8);
+          });
+          for (let e = 0; e < 6; e++) r();
         } else if (k < 0.55) {
-          s.cyl('gloss', 0x9c2a1f, 0.15, 0.18, 0.7, px, 0.5, pz);
-          s.sph('gloss', 0x9c2a1f, 0.17, px, 0.88, pz);
-          b.solid(px, pz, 0.4, 0.4, 0.95);
+          b.prop('idrante', 'idrante', px, 0.15, pz, 0, b.solid(px, pz, 0.4, 0.4, 0.95), (s) => {
+            s.cyl('gloss', 0x9c2a1f, 0.15, 0.18, 0.7, 0, 0.35, 0);
+            s.sph('gloss', 0x9c2a1f, 0.17, 0, 0.73, 0);
+            for (const e of [-1, 1]) s.cyl('metal', 0x8d9092, 0.06, 0.06, 0.1, e * 0.19, 0.5, 0, [0, 0, Math.PI / 2], 8);
+          });
         } else if (k < 0.75) {
-          s.box('matte', 0x5b4026, 0.5, 0.08, 1.8, px, 0.62, pz);
-          s.box('matte', 0x5b4026, 0.07, 0.5, 1.8, px + (q % 2 ? -0.24 : 0.24), 0.95, pz);
-          for (const e of [-0.7, 0.7]) s.box('metal', 0x222222, 0.45, 0.5, 0.07, px, 0.38, pz + e);
-          b.solid(px, pz, 0.55, 1.8, 0.9);
+          b.prop('panchina', 'panchina', px, 0.15, pz, q % 2 ? 0 : Math.PI, b.solid(px, pz, 0.55, 1.8, 0.9), (s) => {
+            s.box('matte', 0x5b4026, 0.5, 0.08, 1.8, 0, 0.47, 0);
+            s.box('matte', 0x5b4026, 0.07, 0.5, 1.8, -0.24, 0.8, 0);
+            for (const e of [-0.7, 0.7]) s.box('metal', 0x222222, 0.45, 0.5, 0.07, 0, 0.23, e);
+          });
         }
       }
 
@@ -709,6 +831,7 @@ export function buildCity(): GameMap {
   sm.position.y = -1.7;
   b.g.add(sm);
 
+  b.streetStuff();
   const inBlock = (x: number, z: number) => BC.some((c) => Math.abs(x - c) < HB) && BC.some((c) => Math.abs(z - c) < HB);
   const map = b.finish('citta', 124, 124, {
     waters: [sea],

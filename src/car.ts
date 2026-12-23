@@ -4,15 +4,19 @@ import { Actor, BURNT } from './actors';
 import { CARS, carRig, carWhole, type CarKind, type CarSpec } from './carmodels';
 import type { Box } from './physics';
 import { green, lane, route, wander, type Way } from './roads';
-import { angDiff, clamp, damp, rand, v3, type V3 } from './util';
+import { save } from './weapons';
+import { angDiff, cached, clamp, damp, rand, v3, type V3 } from './util';
 import { sfx } from './audio';
+import { Dents } from './dents';
+import { SPEC } from './props';
+import { bark } from './barks';
 
 /** Automobile con fisica arcade. Ferma è un ostacolo statico; guidata o urtata diventa dinamica. */
 export class Car extends Actor {
   spec: CarSpec;
   yaw: number;
   /** Chi sta al volante. */
-  driver: 'nessuno' | 'ia' | 'giocatore' = 'nessuno';
+  driver: 'nessuno' | 'ia' | 'giocatore' | 'amico' = 'nessuno';
   boxes: Box[] | null = null;
   steer = 0;
   /** Velocità lungo il muso, m/s. */
@@ -41,6 +45,8 @@ export class Car extends Actor {
   private yawV = 0;
   private tilt = new THREE.Group();
   private rig: ReturnType<typeof carRig> | null = null;
+  dents: Dents | null = null;
+
   private roll = 0;
   private nod = 0;
   private spin = 0;
@@ -69,13 +75,29 @@ export class Car extends Actor {
     for (const b of this.boxes) b.car = true;
     return this;
   }
-  wake() {
+  /** Toglie l'ingombro statico. */
+  unpark() {
     if (this.boxes) { for (const b of this.boxes) this.g.map.col.remove(b); this.boxes = null; }
+  }
+  wake() {
+    this.unpark();
     if (this.rig || this.dead) return;
     this.rig = carRig(this.kind, this.color);
     this.tilt.clear();
     this.tilt.add(this.rig.body);
     for (const w of this.rig.wheels) this.root.add(w.pivot);
+  }
+  private tuned = false;
+  /** Potenziamenti di Volt Motors: valgono per ogni auto guidata da Leonardo. */
+  tune() {
+    if (this.tuned) return;
+    this.tuned = true;
+    if (save.has('turbo')) this.spec = { ...this.spec, max: this.spec.max * 1.12, acc: this.spec.acc * 1.2 };
+    if (save.has('scocca')) { this.hp *= 1.5; this.maxHp *= 1.5; }
+    if (save.has('neon')) {
+      const { L, W } = this.spec;
+      this.root.add(cached(`neon:${this.kind}`, (s) => { for (const x of [-1, 1]) s.box('glow', 0xffa62e, 0.05, 0.04, L * 0.56, x * W * 0.46, 0.2, 0, undefined, 3); for (const z of [-1, 1]) s.box('glow', 0xffa62e, W * 0.7, 0.04, 0.05, 0, 0.2, z * L * 0.47, undefined, 3); }, false));
+    }
   }
   get moving() {
     return !this.boxes && !this.dead && (this.driver !== 'nessuno' || Math.abs(this.speed) > 0.05 || Math.hypot(this.vel.x, this.vel.z) > 0.05);
@@ -96,8 +118,13 @@ export class Car extends Actor {
     }
     return t1 < t0 ? null : t0;
   }
-  override hurt(d: number, _from?: V3, byPlayer = false) {
-    if (this.dead || this.invulnerable) return;
+  /** Guidata o decisa dall'altro telefono: qui si limita a seguirne lo stato. */
+  get remote() { return this.driver === 'amico' || (this.puppet && this.driver !== 'giocatore'); }
+  /** Sterzo ricevuto. */
+  turn = 0;
+  override hurt(d: number, from?: V3, byPlayer = false) {
+    if (this.dead || this.invulnerable || this.g.coop?.relay(this, d, byPlayer)) return;
+    if (this.driver === 'amico') { this.g.coop?.hurtFriend(d, from); return; }
     this.hp = Math.max(0, this.hp - d);
     if (byPlayer) { this.lastBy = true; this.g.ui.hitMark(false); }
     if (this.hp <= 0 && this.burn < 0) this.burn = this.team === 'e' ? 0.05 : 4;
@@ -108,17 +135,31 @@ export class Car extends Actor {
     this.vel.addScaledVector(dir, f * 0.35);
     this.yawV += rand(-0.8, 0.8);
   }
-  private explode() {
+  explode() {
     const g = this.g, p = v3(this.pos.x, this.pos.y + 0.7, this.pos.z);
+    g.coop?.wrecked(this);
+    this.wreck();
+    g.explode(p, 6, 105, 'n', this.lastBy);
+    g.killed(this, this.lastBy);
+  }
+  /** Diventa una carcassa bruciata, senza fare danni attorno: l'esplosione è un evento a parte. */
+  wreck() {
+    const g = this.g;
+    if (this.dead) return;
     this.wake();
-    if (g.player.car === this) g.player.ejected(this);
+    if (g.player.ride === this) g.player.ejected(this);
     g.ride(this, false);
     for (const a of g.actors) if (a.team === 'e' && (a as { riding?: unknown }).riding === this) a.gone = true;
     this.dead = true;
     this.driver = 'nessuno';
+    this.net = null;
     this.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = BURNT; });
-    g.explode(p, 6, 105, 'n', this.lastBy);
-    g.killed(this, this.lastBy);
+  }
+  /** Libera ingombro e carrozzeria deformata quando l'auto lascia la scena. */
+  release() {
+    this.unpark();
+    this.dents?.drop();
+    this.dents = null;
   }
 
   // ---------- guida automatica ----------
@@ -266,7 +307,7 @@ export class Car extends Actor {
     for (const k of [0.36, 0, -0.36]) {
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw), o = k * spec.L;
       const q = v3(p.x + s * o, p.y, p.z + c * o), x0 = q.x, z0 = q.z;
-      let hit = g.map.col.resolve(q, r, 1.3, 0.34, true);
+      let hit = g.map.col.resolve(q, r, 1.3, 0.34, true, (b) => b.prop !== undefined && this.ram(b.prop, b, q));
       const bx = g.map.bx, bz = g.map.bz;
       if (Math.abs(q.x) > bx - 0.6) { q.x = Math.sign(q.x) * (bx - 0.6); hit = true; }
       if (Math.abs(q.z) > bz - 0.6) { q.z = Math.sign(q.z) * (bz - 0.6); hit = true; }
@@ -277,6 +318,24 @@ export class Car extends Actor {
       p.z += dz;
       this.impulse(dx / m, dz / m, o, 1.28, q);
     }
+  }
+  /** Urto contro un arredo: se la velocità basta lo travolge e prosegue, altrimenti è come un muro. */
+  private ram(i: number, b: Box, q: V3): boolean {
+    const g = this.g, pr = g.map.props!, p = pr.list[i], vel = this.vel;
+    let dx = clamp(q.x, b.x0, b.x1) - q.x, dz = clamp(q.z, b.z0, b.z1) - q.z, l = Math.hypot(dx, dz);
+    if (l < 0.01) { dx = vel.x; dz = vel.z; l = Math.hypot(dx, dz) || 1; }
+    dx /= l; dz /= l;
+    const vn = vel.x * dx + vel.z * dz, heavy = this.spec.hp > 330 ? 0.85 : 1;
+    if (vn < 1.5) return false;
+    const at = v3(q.x + dx * 0.8, this.pos.y + 0.6, q.z + dz * 0.8);
+    if (vn < p.spec.brk * heavy || (p.spec === SPEC.barriera && p.state === 'moto')) { pr.bend(p, dx, dz, vn); return false; }
+    pr.smash(g, i, vel.x * 0.95, vel.z * 0.95);
+    vel.multiplyScalar(p.spec.keep);
+    this.yawV += rand(-0.5, 0.5) * (1 - p.spec.keep) * 2;
+    // ogni oggetto travolto lascia il segno, anche in rapida successione
+    this.bumpCd = 0;
+    this.crash(vn * p.spec.dmg, at, true);
+    return true;
   }
   /** Rimbalzo lungo una normale; il braccio fa ruotare il muso lungo il muro. */
   private impulse(nx: number, nz: number, arm: number, k: number, at: V3) {
@@ -289,16 +348,35 @@ export class Car extends Actor {
     this.yawV += clamp((-nx * c + nz * s) * arm * -vn * 0.09, -1.8, 1.8);
     this.crash(-vn, at);
   }
-  crash(v: number, at: V3) {
-    if (v < 3.5 || this.bumpCd > 0) return;
+  crash(v: number, at: V3, soft = false) {
+    // l'urto di un'auto altrui lo racconta il suo telefono
+    if (v < (soft ? 1.5 : 3.5) || this.bumpCd > 0 || this.remote) return;
     this.bumpCd = 0.25;
     const g = this.g, own = this.driver === 'giocatore';
-    this.hurt((v - 3) * (own ? 2.2 : 3.4) * (this.spec.hp > 500 ? 0.5 : 1));
+    this.hurt(Math.max(1, v - 3) * (own ? 2.2 : 3.4) * (this.spec.hp > 500 ? 0.5 : 1));
+    this.dent(at, v);
+    // contro una facciata a vetri la vetrina va in frantumi
+    if (v > 4.5) g.map.props?.glass(g, at.x, this.pos.y + 1.2, at.z, 1.5);
     const p = v3(at.x, this.pos.y + 0.6, at.z);
     g.fx.sparks(p, Math.min(18, 4 + v), 0xffc070, 5);
     g.fx.dust(p, 3);
     sfx.crash(Math.min(1, v / 18), this.pos.distanceTo(g.stage.cam.position));
-    if (own) g.fx.shake = Math.max(g.fx.shake, Math.min(0.75, v * 0.035));
+    if (own) { g.fx.shake = Math.max(g.fx.shake, Math.min(0.75, v * 0.035)); if (v > 9) bark(g, 'botto', 'Leonardo', undefined, 0.45); }
+  }
+  /** Ammacca la carrozzeria nel punto d'impatto e, se il colpo è forte, stacca qualche pezzo. */
+  dent(at: { x: number; z: number }, v: number, quiet = false) {
+    const g = this.g;
+    if (v < 4.5 || this.dead) return;
+    this.wake();
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), dx = at.x - this.pos.x, dz = at.z - this.pos.z;
+    const lz = clamp(dx * s + dz * c, -this.spec.L / 2, this.spec.L / 2), lx = clamp(dx * c - dz * s, -this.spec.W / 2, this.spec.W / 2);
+    if (!quiet) g.coop?.dent(this, at, v);
+    const d = this.pos.distanceTo(g.stage.cam.position);
+    if (d > 85) return;
+    const near = this.driver === 'giocatore' || this.driver === 'amico';
+    const lamp = (this.dents ??= new Dents(this.rig!.body)).hit(lx, lz, v, near), p = v3(at.x, this.pos.y + 0.65, at.z);
+    if (v > 7) g.map.props?.burst(p, Math.min(9, Math.round(v / 2.4)), [this.color, this.color, 0x1a1c1e, 0x8d9092], this.vel.x * 0.35, this.vel.z * 0.35, 0.16);
+    if (lamp || v > 11) { g.map.props?.burst(p, 7, [0xd4e6ec, 0xffe2b0, 0xc23a22], 0, 0, 0.09, true); sfx.glass(d); }
   }
   /** Urto tra due auto: masse uguali, la più lenta parte. */
   static collide(a: Car, b: Car) {
@@ -357,15 +435,29 @@ export class Car extends Actor {
       return;
     }
     if (this.burn >= 0) {
-      this.burn -= dt;
+      if (!this.remote) this.burn -= dt;
       if (Math.random() < dt * 30) g.fx.hot.emit(this.pos.x + Math.sin(this.yaw) * 1.5 + rand(-0.4, 0.4), this.pos.y + 1, this.pos.z + Math.cos(this.yaw) * 1.5 + rand(-0.4, 0.4), 0, 2, 0, 2, 0.9, 0.2, 0.9, 0.7, 0.45);
       if (this.burn < 0) { this.explode(); return; }
     } else if (this.hp < this.maxHp * 0.35 && Math.random() < dt * 12) {
       const k = this.hp < this.maxHp * 0.18 ? 0.08 : 0.4;
       g.fx.smoke.emit(this.pos.x + Math.sin(this.yaw) * 1.6, this.pos.y + 1, this.pos.z + Math.cos(this.yaw) * 1.6, 0, 1.4, 0, k, k, k, 0.4, 0.35, 1.3, 1);
     }
+    if (this.remote) { this.trail(dt); return; }
     if (this.driver === 'ia') { const [a, b, h] = this.pilot(dt); this.drive(dt, a, b, h); }
     else if (this.driver === 'nessuno') { if (!this.moving) return; this.drive(dt, 0, 0, true); }
+    this.sync();
+  }
+  /** Movimento ricevuto dalla rete, con ruote e assetto calcolati qui. */
+  private trail(dt: number) {
+    if (this.boxes || !this.net) return;
+    const f0 = this.speed;
+    this.follow(dt, 11);
+    this.yaw += angDiff(this.yaw, this.net.yaw) * (1 - Math.exp(-11 * dt));
+    this.speed = this.vel.x * Math.sin(this.yaw) + this.vel.z * Math.cos(this.yaw);
+    this.steer = damp(this.steer, this.turn, 8, dt);
+    this.spin += (this.speed / this.spec.wr) * dt;
+    this.nod = damp(this.nod, clamp((f0 - this.speed) / Math.max(dt, 0.004) / 420, -0.045, 0.06), 6, dt);
+    this.roll = damp(this.roll, clamp(-this.steer * this.speed * 0.004, -0.09, 0.09), 6, dt);
     this.sync();
   }
   sync() {

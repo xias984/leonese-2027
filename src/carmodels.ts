@@ -14,11 +14,11 @@ export interface CarSpec {
   zf: number; zr: number; wr: number;
 }
 export const CARS: Record<CarKind, CarSpec> = {
-  berlina: { name: 'Marea Berlina', L: 4.6, W: 1.9, H: 1.46, max: 27, acc: 11, grip: 6.5, hp: 260, value: 600, zf: 1.42, zr: -1.4, wr: 0.34 },
+  berlina: { name: 'Marea E', L: 4.6, W: 1.9, H: 1.46, max: 27, acc: 11, grip: 6.5, hp: 260, value: 600, zf: 1.42, zr: -1.4, wr: 0.34 },
   sportiva: { name: 'Falco GT', L: 4.5, W: 1.96, H: 1.24, max: 36, acc: 17, grip: 7.5, hp: 220, value: 1600, zf: 1.42, zr: -1.36, wr: 0.36 },
-  furgone: { name: 'Mulo Cargo', L: 5.4, W: 2.06, H: 2.25, max: 22, acc: 8.5, grip: 5.5, hp: 380, value: 800, zf: 1.75, zr: -1.65, wr: 0.38 },
-  suv: { name: 'Bastione 4x4', L: 4.8, W: 2.04, H: 1.82, max: 25, acc: 10.5, grip: 6, hp: 340, value: 1000, zf: 1.5, zr: -1.5, wr: 0.42 },
-  taxi: { name: 'Taxi di Leonese', L: 4.6, W: 1.9, H: 1.46, max: 26, acc: 11, grip: 6.5, hp: 260, value: 700, zf: 1.42, zr: -1.4, wr: 0.34 },
+  furgone: { name: 'Mulo E-Cargo', L: 5.4, W: 2.06, H: 2.25, max: 22, acc: 8.5, grip: 5.5, hp: 380, value: 800, zf: 1.75, zr: -1.65, wr: 0.38 },
+  suv: { name: 'Bastione EV', L: 4.8, W: 2.04, H: 1.82, max: 25, acc: 10.5, grip: 6, hp: 340, value: 1000, zf: 1.5, zr: -1.5, wr: 0.42 },
+  taxi: { name: 'Taxi Volt', L: 4.6, W: 1.9, H: 1.46, max: 26, acc: 11, grip: 6.5, hp: 260, value: 700, zf: 1.42, zr: -1.4, wr: 0.34 },
   blindata: { name: 'Imperiale Blindata', L: 5.1, W: 2.02, H: 1.52, max: 28, acc: 11, grip: 6.5, hp: 700, value: 2200, zf: 1.6, zr: -1.55, wr: 0.37 },
 };
 export const PAINTS = [0x15171a, 0x6e1a17, 0x24405c, 0x9a9890, 0x55544a, 0xa8701c, 0x2c4434, 0x5d6268, 0x7f1f2a, 0xc9c5b8];
@@ -97,11 +97,11 @@ function sculpt(s: Sculpt, k: CarKind, color: number) {
     for (const z of van ? [h - 1.02, h - 1.86] : [cab[1][0] - 0.2, 0.02 + (cab[0][0] + cab[1][0]) / 2, cab[0][0] + 0.35]) s.box('matte', 0x08090a, 0.012, belt - sill - 0.12, 0.016, x * (W / 2 - 0.002), (belt + sill) / 2 + 0.02, z);
     s.box('metal', 0x8d9092, 0.03, 0.03, 0.16, x * (W / 2), belt - 0.14, (cab[0][0] + cab[1][0]) / 2 + 0.2);
     s.box('matte', 0x131415, 0.05, 0.09, zf - zr - ar * 2 - 0.06, x * (W / 2 - 0.05), sill + 0.03, (zf + zr) / 2);
-    s.cyl('metal', 0x6d7073, 0.035, 0.035, 0.14, x * W * 0.28, sill + 0.02, -h + 0.02, [Math.PI / 2, 0, 0], 8);
   }
-  // mascherina, paraurti, targhe, tergicristalli
-  s.box('matte', 0x08090a, W * 0.42, 0.17, 0.05, 0, hy - 0.02, h - 0.04);
-  for (let i = 0; i < 4; i++) s.box('metal', 0x7d8184, W * 0.4, 0.013, 0.03, 0, hy - 0.08 + i * 0.042, h - 0.01);
+  // muso chiuso da elettrica: un solo filo di luce davanti e uno dietro
+  s.box('gloss', 0x0a0b0d, W * 0.44, 0.15, 0.05, 0, hy, h - 0.045);
+  s.box('glow', 0xe8f4ff, W * 0.8, 0.022, 0.03, 0, hy + 0.085, h - 0.03, undefined, 1.7);
+  s.box('glow', 0xff2414, W * 0.8, 0.028, 0.03, 0, belt - 0.05, -h + 0.03, undefined, 1.1);
   s.rbox('matte', suv || van ? 0x191b1d : 0x1d1f21, W * 0.88, 0.17, 0.16, 0, sill + 0.14, h - 0.06, 0.05);
   s.rbox('matte', suv || van ? 0x191b1d : 0x1d1f21, W * 0.88, 0.17, 0.16, 0, sill + 0.16, -h + 0.06, 0.05);
   s.box('matte', 0xd6d3c6, 0.46, 0.11, 0.02, 0, sill + 0.17, h + 0.03);

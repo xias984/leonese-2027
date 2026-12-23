@@ -1,4 +1,4 @@
-﻿import { COUNTRIES } from './countries';
+import { COUNTRIES } from './countries';
 
 export type WeaponId = 'pistola' | 'fucile' | 'pompa' | 'plasma' | 'multirazzo' | 'onda';
 export type Stat = 'danno' | 'cadenza' | 'caricatore';
@@ -23,8 +23,8 @@ export interface WeaponDef {
   auto: boolean;
 }
 export const WEAPONS: WeaponDef[] = [
-  { id: 'pistola', name: 'Pistola L-9', desc: 'Affidabile e precisa. La prima arma della banda.', kind: 'colpo', dmg: 24, rate: 4.2, mag: 14, reload: 1.1, spread: 0.008, range: 110, cost: 0, up: 300, auto: false },
-  { id: 'fucile', name: 'Fucile Corso', desc: 'Fucile d\'assalto automatico della banda di Leonese.', kind: 'colpo', dmg: 18, rate: 9, mag: 32, reload: 1.7, spread: 0.017, range: 140, cost: 0, up: 500, auto: true },
+  { id: 'pistola', name: 'Pistola L-9', desc: 'Affidabile e precisa. La prima della Nova Leone.', kind: 'colpo', dmg: 24, rate: 4.2, mag: 14, reload: 1.1, spread: 0.008, range: 110, cost: 0, up: 300, auto: false },
+  { id: 'fucile', name: 'Fucile Corso', desc: 'Automatico, compatto, stampato in 3D al porto.', kind: 'colpo', dmg: 18, rate: 9, mag: 32, reload: 1.7, spread: 0.017, range: 140, cost: 0, up: 500, auto: true },
   { id: 'pompa', name: 'Doppietta del Porto', desc: 'Fucile a pompa: devastante da vicino.', kind: 'pallettoni', dmg: 13, rate: 1.4, mag: 7, reload: 2, spread: 0.055, range: 40, cost: 2000, up: 500, auto: false },
   { id: 'plasma', name: 'Fucile al Plasma', desc: 'Sfere di energia che esplodono all\'impatto.', kind: 'plasma', dmg: 46, rate: 5, mag: 24, reload: 1.8, spread: 0.006, range: 120, cost: 6000, up: 1000, exp: true, auto: true },
   { id: 'multirazzo', name: 'Lanciarazzi Multiplo', desc: 'Salva di quattro razzi a ricerca con ampia esplosione.', kind: 'razzo', dmg: 95, rate: 0.85, mag: 3, reload: 2.6, spread: 0.03, range: 160, cost: 12000, up: 1600, exp: true, auto: false },
@@ -33,6 +33,8 @@ export const WEAPONS: WeaponDef[] = [
 export const W = Object.fromEntries(WEAPONS.map((w) => [w.id, w])) as Record<WeaponId, WeaponDef>;
 
 export type Quality = 'alta' | 'media' | 'bassa';
+export type Diff = 'facile' | 'normale' | 'difficile';
+export interface Msg { who: string; text: string; new?: boolean }
 interface SaveData {
   money: number;
   owned: WeaponId[];
@@ -46,9 +48,26 @@ interface SaveData {
   side: Record<string, number>;
   /** Prima visita al mondo aperto già raccontata. */
   tour: boolean;
+  diff: Diff;
+  /** Leoni d'oro, segreti e panorami già trovati. */
+  found: string[];
+  /** Zaino: cibo e kit comprati nei negozi. */
+  bag: Record<string, number>;
+  /** Vestiti posseduti e indossati. */
+  looks: string[];
+  look: string;
+  garage: string[];
+  /** Potenziamenti dell'officina e gadget. */
+  extra: string[];
+  msgs: Msg[];
+  calls: string[];
+  /** Ultimo checkpoint raggiunto: si riprende da qui anche dopo aver chiuso il gioco. */
+  resume: { n: number; cp: number } | null;
+  /** Soprannome mostrato all'amico in co-op. */
+  nick: string;
 }
 const KEY = 'leonese2027';
-const fresh = (): SaveData => ({ money: 1500, owned: ['pistola', 'fucile'], levels: {}, conquered: [], done: [], open: false, side: {}, tour: false, sound: true, quality: matchMedia('(pointer: coarse)').matches ? 'bassa' : 'alta' });
+const fresh = (): SaveData => ({ money: 1500, owned: ['pistola', 'fucile'], levels: {}, conquered: [], done: [], open: false, side: {}, tour: false, diff: 'facile', found: [], nick: '', bag: { panino: 1 }, looks: ['classico'], look: 'classico', garage: [], extra: [], msgs: [], calls: [], resume: null, sound: true, quality: matchMedia('(pointer: coarse)').matches ? 'bassa' : 'alta' });
 
 class Save {
   d: SaveData = fresh();
@@ -69,7 +88,7 @@ class Save {
   }
   /** Nuova campagna: azzera i progressi, conserva le preferenze. */
   reset() {
-    this.d = { ...fresh(), sound: this.d.sound, quality: this.d.quality };
+    this.d = { ...fresh(), sound: this.d.sound, quality: this.d.quality, diff: this.d.diff };
     this.write();
   }
   level(w: WeaponId, s: Stat) {
@@ -93,6 +112,14 @@ class Save {
     this.d.owned.push(w);
     this.write();
     return true;
+  }
+  pay(n: number) {
+    if (this.d.money < n) return false;
+    this.earn(-n);
+    return true;
+  }
+  has(x: string) {
+    return this.d.extra.includes(x);
   }
   earn(n: number) {
     this.d.money += Math.round(n);

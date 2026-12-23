@@ -16,6 +16,8 @@ export class Input {
   ax = 0;
   ay = 0;
   dash = false;
+  /** In co-op il mondo continua anche con un menu aperto: i comandi però tacciono. */
+  mute = false;
   private skip = 0;
 
   constructor(private el: HTMLElement) {
@@ -73,15 +75,15 @@ export class Input {
     if (document.pointerLockElement) document.exitPointerLock();
   }
   /** Avanti/indietro e laterale, da tastiera o joystick (-1…1). */
-  get fwd() { return Math.max(-1, Math.min(1, +this.key('KeyW') - +this.key('KeyS') + this.ay)); }
-  get side() { return Math.max(-1, Math.min(1, +this.key('KeyD') - +this.key('KeyA') + this.ax)); }
-  get run() { return this.key('ShiftLeft') || this.dash; }
+  get fwd() { return this.mute ? 0 : Math.max(-1, Math.min(1, +this.key('KeyW') - +this.key('KeyS') + this.ay)); }
+  get side() { return this.mute ? 0 : Math.max(-1, Math.min(1, +this.key('KeyD') - +this.key('KeyA') + this.ax)); }
+  get run() { return !this.mute && (this.key('ShiftLeft') || this.dash); }
   /** Pressioni simulate dai pulsanti touch. */
   tap(c: string) { this.hits.add(c); }
   press(b: number) { this.btn[b] = this.clicks[b] = true; }
-  key(c: string) { return this.down.has(c); }
-  hit(c: string) { return this.hits.has(c); }
-  click(b: number) { return this.clicks[b]; }
+  key(c: string) { return !this.mute && this.down.has(c); }
+  hit(c: string) { return !this.mute && this.hits.has(c); }
+  click(b: number) { return !this.mute && this.clicks[b]; }
   end() {
     this.hits.clear();
     this.clicks = [false, false, false];

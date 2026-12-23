@@ -20,6 +20,7 @@ export const ENVS: Record<string, Env> = {
   piscina: { top: 0x232a44, mid: 0x7a4a56, hor: 0xd97a4c, glow: 0xff9a58, cloud: 0x3d3242, sun: [-0.6, 0.42, 0.6], sunC: 0xffa468, sunI: 2.4, amb: 0.8, fog: 0.0052, exp: 1.5, lamps: 1, win: 0.7, tint: [1.0, 1, 0.99], sat: 0.8 },
   notte: { top: 0x070c16, mid: 0x141c28, hor: 0x2c2a2c, glow: 0x5c4a3a, cloud: 0x10151d, sun: [0.4, 0.7, -0.4], sunC: 0x8fa9d0, sunI: 0.55, amb: 1.3, fog: 0.011, exp: 1.7, lamps: 1.15, win: 0.9, tint: [1, 1, 1.03], sat: 0.78 },
   assalto: { top: 0x22272c, mid: 0x4b4442, hor: 0x8c5a3e, glow: 0xb8643a, cloud: 0x23262a, sun: [0.7, 0.4, 0.3], sunC: 0xe09a70, sunI: 1.7, amb: 0.75, fog: 0.0095, exp: 1.6, lamps: 1, win: 0.6, tint: [1.0, 1, 0.97], sat: 0.66, rain: true },
+  interno: { top: 0x8a8f98, mid: 0xb4b2ac, hor: 0xd8cfc0, glow: 0xffe6c0, cloud: 0x9a9a9a, sun: [0.2, 0.9, 0.3], sunC: 0xffffff, sunI: 0, amb: 0.62, fog: 0, exp: 1.05, lamps: 0.32, win: 0, tint: [1.01, 1, 0.98], sat: 0.95 },
   aperto: { top: 0x69747c, mid: 0x9c9d96, hor: 0xc4b49a, glow: 0xe8cfa2, cloud: 0x7c8084, sun: [0.55, 0.7, 0.4], sunC: 0xfff0d6, sunI: 2.5, amb: 0.95, fog: 0.0048, exp: 0.92, lamps: 0.25, win: 0.35, tint: [1.01, 1.0, 0.94], sat: 0.78 },
   Europa: { top: 0x596672, mid: 0x8d949a, hor: 0xb4b5b0, glow: 0xd8d8cc, cloud: 0x60676d, sun: [0.5, 0.6, 0.5], sunC: 0xe9eef2, sunI: 1.9, amb: 1, fog: 0.008, exp: 0.95, lamps: 0.6, win: 0.5, tint: [0.96, 1, 1.05], sat: 0.7, rain: true },
   Africa: { top: 0x8a8264, mid: 0xc9a266, hor: 0xe8bd7a, glow: 0xffe0a0, cloud: 0xb29a72, sun: [0.3, 0.85, 0.3], sunC: 0xffe6b8, sunI: 3.8, amb: 1, fog: 0.0095, exp: 0.85, lamps: 0, win: 0.05, tint: [1.1, 1, 0.8], sat: 0.85 },
@@ -166,7 +167,8 @@ export class Stage {
   quality(q: Quality) {
     const hi = q === 'alta', low = q === 'bassa', phone = matchMedia('(pointer: coarse)').matches;
     this.ratio = Math.min(devicePixelRatio, hi ? 1.5 : low ? (phone ? 1.25 : 0.75) : phone ? 1.5 : 1);
-    this.scale = 1;
+    this.scale = this.cap = 1;
+    this.auto = this.slowT = this.fastT = 0;
     this.bloom.enabled = !low;
     this.shadowEvery = hi ? 1 : 2;
     setGrit(!low);
@@ -181,18 +183,47 @@ export class Stage {
     this.sun.shadow.map = null;
     this.resize();
   }
-  /** Risoluzione dinamica: mantiene fluido il gioco anche su GPU integrate. */
+  /** Riduzioni automatiche già applicate (0 = nessuna): si resetta cambiando qualità dal menu. */
+  auto = 0;
+  private slowT = 0;
+  private fastT = 0;
+  /** Scala a cui il gioco ha già rallentato: non ci si riprova di continuo. */
+  private cap = 1;
+  /**
+   * Mantiene fluido il gioco: prima abbassa la risoluzione, poi spegne gli effetti più pesanti.
+   * Ogni cambio di risoluzione rialloca i buffer, perciò si agisce solo su cali confermati e si risale con prudenza.
+   */
   adapt(dt: number) {
     this.frames++;
     this.span += dt;
-    if (this.span < 1.2) return;
+    if (this.span < 1) return;
     const ms = (this.span / this.frames) * 1000;
     this.span = this.frames = 0;
-    const next = ms > 21 ? this.scale * 0.88 : ms < 17.2 ? this.scale * 1.05 : this.scale;
-    const s = Math.max(0.5, Math.min(1, next));
-    if (Math.abs(s - this.scale) < 0.02) return;
-    this.scale = s;
-    this.resize();
+    this.slowT = ms > 22 ? this.slowT + 1 : 0;
+    this.fastT = ms < 18 ? this.fastT + 1 : 0;
+    if (this.slowT >= 2) {
+      this.slowT = 0;
+      if (this.scale > 0.62) {
+        this.cap = this.scale - 0.01;
+        this.scale = Math.max(0.6, this.scale * (ms > 32 ? 0.75 : 0.87));
+        this.resize();
+      } else if (this.auto < 3) { this.auto++; this.trim(); }
+    } else if (this.fastT >= 12 && this.scale * 1.1 <= this.cap) {
+      this.fastT = 0;
+      this.scale = Math.min(1, this.scale * 1.1);
+      this.resize();
+    }
+  }
+  /** Applica i livelli automatici: 1 niente alone, 2 ombre leggere, 3 superfici semplici e folla ridotta. */
+  private trim() {
+    if (this.auto >= 1) this.bloom.enabled = false;
+    if (this.auto >= 2) {
+      this.shadowEvery = 3;
+      this.sun.shadow.mapSize.setScalar(1024);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    if (this.auto >= 3) setGrit(false);
   }
   /** In verticale allarga il campo visivo: altrimenti ai lati non si vedrebbe nulla. */
   fit(fov: number) {

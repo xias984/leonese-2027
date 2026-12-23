@@ -48,8 +48,10 @@ class Sfx {
     save.write();
     if (this.ctx) this.out.gain.setTargetAtTime(on ? 0.55 : 0, this.ctx.currentTime, 0.05);
   }
+  /** Contesto attivo: da sospeso i suoni si accumulerebbero senza mai finire. */
+  private get live() { return this.ctx?.state === 'running' ? this.ctx : undefined; }
   private burst(dur: number, freq: number, vol: number, type: BiquadFilterType = 'lowpass', end = freq * 0.3, q = 0.7) {
-    const c = this.ctx;
+    const c = this.live;
     if (!c) return;
     const t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
     s.buffer = this.noise;
@@ -62,9 +64,10 @@ class Sfx {
     s.connect(f).connect(g).connect(this.out);
     s.start(t, Math.random());
     s.stop(t + dur);
+    s.onended = () => { s.disconnect(); f.disconnect(); g.disconnect(); };
   }
   private tone(f0: number, f1: number, dur: number, vol: number, type: OscillatorType = 'sine', delay = 0, dest?: AudioNode) {
-    const c = this.ctx;
+    const c = this.live;
     if (!c) return;
     const t = c.currentTime + delay, o = c.createOscillator(), g = c.createGain();
     o.type = type;
@@ -76,6 +79,7 @@ class Sfx {
     o.connect(g).connect(dest ?? this.out);
     o.start(t);
     o.stop(t + dur + 0.02);
+    o.onended = () => { o.disconnect(); g.disconnect(); };
   }
   shot(kind: string, dist = 0) {
     const v = 1 / (1 + dist * 0.07);
@@ -173,7 +177,18 @@ class Sfx {
     this.burst(0.5, 5200, 0.35 * v, 'bandpass', 2400, 3);
     this.tone(120, 40, 0.25, 0.7 * v, 'triangle');
   }
+  /** Vetro in frantumi. */
+  glass(dist = 0) {
+    const v = 1 / (1 + dist * 0.06);
+    if (v < 0.12) return;
+    this.burst(0.28, 7000, 0.55 * v, 'highpass', 3600);
+    for (let i = 0; i < 5; i++) { const f = 2300 + Math.random() * 3200; this.tone(f, f * 0.92, 0.12 + Math.random() * 0.15, 0.07 * v, 'triangle', 0.03 + Math.random() * 0.3); }
+  }
   horn() { for (const f of [392, 494]) this.tone(f, f, 0.4, 0.14, 'sawtooth'); }
+  land(k: number) { this.burst(0.12 + k * 0.15, 500, 0.9 * k, 'lowpass', 80); this.tone(110, 38, 0.18, 0.6 * k, 'triangle'); }
+  ring() { for (const d of [0, 0.42]) for (let i = 0; i < 4; i++) this.tone(i % 2 ? 1320 : 1047, i % 2 ? 1320 : 1047, 0.07, 0.12, 'triangle', d + i * 0.07); }
+  ping() { this.tone(1175, 1175, 0.09, 0.13, 'sine'); this.tone(1568, 1568, 0.2, 0.13, 'sine', 0.09); }
+  meow() { this.tone(620, 900, 0.16, 0.12, 'triangle'); this.tone(900, 480, 0.34, 0.12, 'triangle', 0.15); }
   door() { this.burst(0.09, 700, 0.6, 'lowpass', 120); }
   /** Bip di dialogo, più grave o acuto secondo chi parla. */
   voice(p: number) { this.tone(150 * p, 130 * p, 0.05, 0.05, 'triangle'); }
@@ -181,7 +196,7 @@ class Sfx {
   /** Sequencer di tensione: basso e percussioni crescono con il combattimento. */
   music(on: boolean) {
     const c = this.ctx;
-    if (!c || !on || !save.d.sound) { this.next = 0; return; }
+    if (!c || !on || !save.d.sound || c.state !== 'running') { this.next = 0; return; }
     if (this.next < c.currentTime) this.next = c.currentTime + 0.05;
     while (this.next < c.currentTime + 0.12) {
       const s = this.step++ % 64, d = this.next - c.currentTime, root = [41.2, 41.2, 36.7, 49][Math.floor(s / 16)];

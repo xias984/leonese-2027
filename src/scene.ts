@@ -3,6 +3,7 @@ import type { Game } from './game';
 import { Human, OUTFITS, type Outfit } from './human';
 import { clamp, damp, v3, type V3 } from './util';
 import { sfx } from './audio';
+import { leoFit } from './looks';
 
 /** Personaggi della storia. `voce` è l'altezza del bip di dialogo. */
 export const CAST = {
@@ -11,11 +12,12 @@ export const CAST = {
   nico: { name: 'Nico', fit: OUTFITS.nico, color: '#ff8f70', voce: 1.35 },
   mara: { name: 'Mara', fit: OUTFITS.mara, color: '#7fc4e8', voce: 1.7 },
   rocco: { name: 'Rocco', fit: OUTFITS.rocco, color: '#a6d584', voce: 0.6 },
-  ferro: { name: 'Comandante Ferro', fit: OUTFITS.comandante, color: '#ff6a55', voce: 0.65 },
+  ferro: { name: 'Ferro', fit: OUTFITS.ferro, color: '#ff6a55', voce: 0.65 },
   barone: { name: 'Il Barone', fit: OUTFITS.barone, color: '#e6c15a', voce: 0.8 },
   conta: { name: 'Il Contabile', fit: OUTFITS.contabile, color: '#9fc7b0', voce: 1.2 },
 } satisfies Record<string, { name: string; fit: Outfit; color: string; voce: number }>;
 export type Who = keyof typeof CAST;
+const fitOf = (w: Who): Outfit => (w === 'leo' ? leoFit() : CAST[w].fit);
 export type Shot = 'primo' | 'largo' | 'alto';
 export type Line = [who: Who, text: string, shot?: Shot];
 export interface SceneSpec {
@@ -27,13 +29,13 @@ export interface SceneSpec {
   lines: Line[];
 }
 
-const shots = new Map<Who, string>();
+const shots = new Map<string, string>();
 /** Ritratto: il volto del modello 3D fotografato una volta sola. */
 export function portrait(g: Game, w: Who): string {
-  const old = shots.get(w);
+  const key0 = w === 'leo' ? 'leo:' + leoFit().id : w, old = shots.get(key0);
   if (old) return old;
   const N = 176, r = g.stage.renderer;
-  const sc = new THREE.Scene(), h = new Human(CAST[w].fit), k = CAST[w].fit.scale ?? 1;
+  const sc = new THREE.Scene(), h = new Human(fitOf(w)), k = fitOf(w).scale ?? 1;
   h.update(0.5, 0, 0);
   h.root.rotation.y = -0.38;
   const key = new THREE.DirectionalLight(0xffdcb0, 3.4), rim = new THREE.DirectionalLight(0x7fa8d8, 4), amb = new THREE.HemisphereLight(0xb8c4d4, 0x4a3a30, 1.5);
@@ -61,7 +63,7 @@ export function portrait(g: Game, w: Who): string {
     }
   x.putImageData(im, 0, 0);
   const url = c.toDataURL('image/jpeg', 0.86);
-  shots.set(w, url);
+  shots.set(key0, url);
   return url;
 }
 export const whoIs = (name: string) => (Object.keys(CAST) as Who[]).find((k) => CAST[k].name === name);
@@ -80,9 +82,12 @@ export class Scene {
   private fov = 32;
   private hid: THREE.Object3D[] = [];
   private blip = 0;
+  /** Qualcuno parla senza essere presente: Leonardo tiene il telefono all'orecchio. */
+  private remote: boolean;
 
   constructor(private g: Game, private s: SceneSpec) {
-    const y = g.map.ground(s.at.x, s.at.z);
+    this.remote = s.lines.some((l) => l[0] !== 'leo' && !s.cast.includes(l[0]));
+    const y = s.at.y > 2 ? s.at.y : g.map.ground(s.at.x, s.at.z);
     this.put('leo', v3(s.at.x, y, s.at.z), s.yaw);
     const n = s.cast.length;
     s.cast.forEach((w, i) => {
@@ -99,7 +104,7 @@ export class Scene {
     this.next();
   }
   private put(w: Who, pos: V3, yaw: number) {
-    const h = new Human(CAST[w].fit);
+    const h = new Human(fitOf(w));
     h.root.position.copy(pos);
     h.root.rotation.y = yaw;
     this.g.stage.scene.add(h.root);
@@ -115,7 +120,7 @@ export class Scene {
     this.frame(here ? w : 'leo', shot ?? (this.i === 0 ? 'largo' : 'primo'));
   }
   private frame(w: Who, shot: Shot) {
-    const p = this.people.get(w)!, k = CAST[w].fit.scale ?? 1;
+    const p = this.people.get(w)!, k = fitOf(w).scale ?? 1;
     this.side *= -1;
     if (shot === 'primo') {
       const a = p.yaw + this.side * 0.5, head = v3(p.pos.x, p.pos.y + 1.62 * k, p.pos.z);
@@ -172,7 +177,7 @@ export class Scene {
     const who = this.s.lines[this.i][0];
     for (const [w, p] of this.people) {
       const on = w === who && this.shown < this.s.lines[this.i][1].length;
-      p.h.update(dt, 0, 0, { talk: on });
+      p.h.update(dt, 0, 0, { talk: on, phone: w === 'leo' && this.remote });
       p.h.root.rotation.y = damp(p.h.root.rotation.y, p.yaw, 4, dt);
     }
     g.stage.update(dt, this.s.at, g.map);

@@ -3,11 +3,19 @@ import type { Game } from './game';
 import { Actor } from './actors';
 import { Car } from './car';
 import { Civil } from './civil';
-import { Human, OUTFITS } from './human';
+import { Human } from './human';
+import { leoFit } from './looks';
+import { fallDamage, rules, SAFE_FALL } from './rules';
+import type { Ladder } from './sites';
 import { heliModel } from './models';
-import { angDiff, clamp, damp, dampAng, rand, v3, type V3 } from './util';
+import { angDiff, clamp, damp, dampAng, dist2D, rand, v3, type V3 } from './util';
 import { save, W, WEAPONS, type WeaponId } from './weapons';
 import { sfx } from './audio';
+import { followHeli } from './coop';
+
+/** Azione disponibile in questo momento: un solo tasto (E o il pulsante giallo) per tutto. */
+export interface Use { label: string; run: () => void }
+const ease = (t: number) => t * t * (3 - 2 * t);
 
 /** Elicottero pilotabile. È un veicolo: subisce danni attraverso il giocatore. */
 export class Heli {
@@ -20,12 +28,17 @@ export class Heli {
   hp = 420;
   maxHp = 420;
   rockets = 8;
+  /** Pilotato dall'altro giocatore: posizione, assetto, velocità e giri ricevuti. */
+  friend = false;
+  net: number[] | null = null;
   private pitch = 0;
   private roll = 0;
+  get tilt(): [number, number] { return [this.pitch, this.roll]; }
+  set tilt([a, b]: [number, number]) { this.pitch = a; this.roll = b; }
   private gunCd = 0;
   private rkCd = 0;
   private side = 1;
-  private pilot = new Human(OUTFITS.leonardo, 'pistola');
+  private pilot = new Human(leoFit(), 'pistola');
 
   constructor(public g: Game, x: number, y: number, z: number) {
     this.pos.set(x, y, z);
@@ -57,6 +70,8 @@ export class Heli {
   }
   update(dt: number, piloted: boolean) {
     const g = this.g, i = g.input, p = this.pos;
+    if (this.friend && this.net) { followHeli(this, dt); this.board(true); this.sync(); return; }
+    if (!piloted && this.pilot.root.visible) this.board(false);
     this.power = damp(this.power, piloted ? 1 : 0, piloted ? 1.6 : 0.6, dt);
     if (!piloted) {
       if (!this.landed) {
@@ -133,6 +148,7 @@ export class Heli {
       const h = g.hitscan(m, dir, 270, 'a', 1.5);
       if (h.actor) { h.actor.hurt(15, this.pos, true); g.fx.sparks(h.point, 4); }
       else if (h.wall) { g.fx.dust(h.point, 2); g.fx.sparks(h.point, 2); }
+      g.coop?.fire('colpo', m, [h.point]);
       g.fx.tracer(m, h.point, 0xffd070, 0.045);
       g.fx.muzzle(m, 0xffc070, 1.4);
       sfx.shot('colpo', 3);
@@ -149,7 +165,7 @@ export class Heli {
 }
 
 export class Player extends Actor {
-  hu = new Human(OUTFITS.leonardo, 'fucile');
+  hu = new Human(leoFit(), 'fucile');
   yaw = Math.PI;
   pitch = -0.06;
   private face = Math.PI;
@@ -159,6 +175,9 @@ export class Player extends Actor {
   push = v3();
   vehicle: Heli | null = null;
   car: Car | null = null;
+  /** Auto dell'amico su cui si viaggia da passeggero. */
+  passenger: Car | null = null;
+  get ride() { return this.car ?? this.passenger; }
   private lookT = 0;
   torch = false;
   aiming = false;
@@ -178,6 +197,29 @@ export class Player extends Actor {
   readonly aimPoint = v3();
   /** Solo touch: la visuale rallenta quando il mirino è su un nemico. */
   private onTarget = false;
+  /** Azione contestuale, ricalcolata a ogni fotogramma. */
+  use: Use | null = null;
+  /** Bonus temporaneo del bar: corsa più veloce. */
+  zip = 0;
+  /** Telefono all'orecchio. */
+  calling = false;
+  private fallTop = 0;
+  private stun = 0;
+  private down = 0;
+  /** Spostamento solo visivo: accompagna salita e discesa dai veicoli. */
+  private glide: { from: V3; t: number; dur: number; seat: boolean } | null = null;
+  private climb: { path: V3[]; k: number; yaw: number } | null = null;
+  private lastCar: Car | null = null;
+  private lent = false;
+  // telecamera
+  private mode = -1;
+  private pivot = v3();
+  private off = v3();
+  private want = 3.4;
+  private eye = 1.62;
+  private lookX = 0;
+  private lookY = 0;
+  private turn = 0;
 
   constructor(g: Game) {
     super(g, 'a');
@@ -194,24 +236,78 @@ export class Player extends Actor {
     this.push.set(0, 0, 0);
     this.yaw = this.face = yaw;
     this.pitch = -0.06;
-    this.hp = this.maxHp = 100;
+    this.hp = this.maxHp = rules().hp;
     this.armor = 50;
     this.dead = false;
     this.torch = false;
     this.reloadT = 0;
     this.vy = 0;
     this.ammo = {};
+    this.grounded = true;
+    this.fallTop = this.pos.y;
+    this.stun = this.down = this.zip = 0;
+    this.glide = this.climb = this.lastCar = null;
+    this.use = null;
+    this.calling = false;
+    this.mode = -1;
+    this.dress();
     this.root.visible = true;
-    this.hu.body.rotation.set(0, 0, 0);
-    this.hu.body.position.set(0, 0, 0);
-    const h = new Human(OUTFITS.leonardo, this.weapon);
+  }
+  /** Indossa i vestiti scelti: si ricrea il modello con lo stesso atteggiamento. */
+  dress() {
+    const vis = this.root.visible;
     this.root.parent?.remove(this.root);
-    this.hu = h;
-    this.root = h.root;
+    this.hu = new Human(leoFit(), this.weapon);
+    this.root = this.hu.root;
+    this.root.visible = vis;
     this.g.stage.scene.add(this.root);
     this.root.position.copy(this.pos);
+    this.root.rotation.y = this.face;
   }
+  /** Gira di scatto corpo e visuale: solo dopo un taglio di scena. */
+  face180(yaw: number) {
+    this.yaw = this.face = yaw;
+    this.pitch = -0.08;
+    this.root.rotation.y = yaw;
+    this.root.position.copy(this.pos);
+    this.glide = null;
+    this.grounded = true;
+    this.fallTop = this.pos.y;
+    this.vy = 0;
+  }
+  /** Cambio di difficoltà a partita in corso. */
+  retune() {
+    const k = this.hp / this.maxHp;
+    this.maxHp = rules().hp;
+    this.hp = Math.max(1, k * this.maxHp);
+  }
+  /** Di nuovo in piedi dopo una sconfitta in co-op: stesso equipaggiamento, salute piena. */
+  revive(x: number, z: number) {
+    this.exitQuiet();
+    this.pos.set(x, this.g.map.ground(x, z), z);
+    this.vel.set(0, 0, 0);
+    this.push.set(0, 0, 0);
+    this.hp = this.maxHp;
+    this.armor = Math.max(this.armor, 40);
+    this.dead = false;
+    this.down = this.stun = this.vy = 0;
+    this.grounded = true;
+    this.fallTop = this.pos.y;
+    this.glide = this.climb = null;
+    this.mode = -1;
+    this.dress();
+    this.root.visible = true;
+  }
+  // stato letto dal co-op per animare l'avatar sull'altro telefono
+  get armed() { return this.aiming || this.sinceShot < 0.9; }
+  get airborne() { return !this.grounded; }
+  get swimming() { return this.swim; }
+  get lying() { return this.down > 0; }
+  get climbing2() { return !!this.climb; }
+  get facing() { return this.face; }
   private exitQuiet() {
+    this.passenger = null;
+    if (this.car) this.g.coop?.left(this.car);
     if (this.car) { this.car.driver = 'nessuno'; this.car.team = 'n'; this.car = null; }
     sfx.engine(false);
     this.vehicle?.board(false);
@@ -230,11 +326,13 @@ export class Player extends Actor {
     sfx.reload();
   }
   override center(o: V3) {
-    const p = this.vehicle ? this.vehicle.pos : this.car ? this.car.pos : this.pos;
+    const p = this.vehicle ? this.vehicle.pos : this.ride ? this.ride.pos : this.pos;
     return o.set(p.x, p.y + (this.vehicle ? 1.9 : this.crouched ? 0.75 : 1.25), p.z);
   }
-  override hurt(d: number, from?: V3) {
-    if (this.dead || this.g.godT > 0) return;
+  /** `raw`: danno già calcolato per la difficoltà (cadute), senza corazza. */
+  override hurt(d: number, from?: V3 | null, raw = false) {
+    if (this.dead || this.down > 0 || this.g.godT > 0 || this.g.inside) return;
+    if (!raw) d *= rules().dmg;
     this.sinceHurt = 0;
     if (from) this.g.ui.hurtFrom(angDiff(this.yaw, Math.atan2(from.x - this.pos.x, from.z - this.pos.z)));
     if (this.vehicle) {
@@ -249,13 +347,25 @@ export class Player extends Actor {
         this.hp = 0;
       }
     } else {
+      if (this.passenger) d *= 0.28;
       if (this.car) { this.car.hurt(d * 0.9); this.g.fx.shake = Math.min(0.4, this.g.fx.shake + 0.08); d *= 0.28; }
-      const a = Math.min(this.armor, d * 0.65);
+      const a = raw ? 0 : Math.min(this.armor, d * 0.65);
       this.armor -= a;
       this.hp -= d - a;
     }
     this.g.hurtFx = Math.min(1, this.g.hurtFx + 0.18 + d * 0.012);
     sfx.hurt();
+    if (this.hp <= 0 && !this.vehicle && !this.ride && this.g.revives > 0) {
+      // Facile e Normale: Leonardo si rialza sul posto
+      this.g.revives--;
+      this.down = 1.5;
+      this.hp = this.maxHp * 0.6;
+      this.climb = null;
+      this.reloadT = 0;
+      this.g.godT = 4.5;
+      this.g.ui.toast(this.g.revives ? `Ti rialzi! Puoi farlo ancora ${this.g.revives} volta` : 'Ti rialzi, cazzo! La prossima volta riparti dal checkpoint', 4);
+      return;
+    }
     if (this.hp <= 0) {
       this.hp = 0;
       this.dead = true;
@@ -264,10 +374,10 @@ export class Player extends Actor {
   }
   /** Auto più vicina su cui si può salire. */
   get nearCar(): Car | null {
-    if (this.car || this.vehicle || this.dead) return null;
+    if (this.ride || this.vehicle || this.dead) return null;
     let b: Car | null = null, bd = 3.4;
     for (const c of this.g.cars) {
-      if (c.dead || c.sealed || c.burn >= 0 || c.team === 'e' || Math.abs(c.speed) > 11 || Math.abs(c.pos.y - this.pos.y) > 1.6) continue;
+      if (c.dead || c.sealed || c.burn >= 0 || c.team === 'e' || Math.abs(c.speed) > (c.driver === 'amico' ? 5 : 11) || Math.abs(c.pos.y - this.pos.y) > 1.6) continue;
       const dx = this.pos.x - c.pos.x, dz = this.pos.z - c.pos.z, s = Math.sin(c.yaw), q = Math.cos(c.yaw);
       const d = Math.hypot(Math.max(0, Math.abs(dx * s + dz * q) - c.spec.L / 2), Math.max(0, Math.abs(-dx * q + dz * s) - c.spec.W / 2)) - (c.marked ? 0.8 : 0);
       if (d < bd) { bd = d; b = c; }
@@ -276,22 +386,30 @@ export class Player extends Actor {
   }
   enterCar(c: Car) {
     const g = this.g;
-    if (c.driver === 'ia') {
+    this.climb = null;
+    this.passenger = null;
+    if (c.driver === 'ia' && c.puppet) g.ui.say('Automobilista', Civil.complaint(), 3);
+    else if (c.driver === 'ia') {
       const s = Math.sin(c.yaw), q = Math.cos(c.yaw), v = g.add(new Civil(g, c.pos.x + q * 1.7, c.pos.z - s * 1.7, true));
       g.map.col.resolve(v.pos, v.r, 1.7);
       g.ui.say('Automobilista', Civil.complaint(), 3);
     }
     c.wake();
+    c.tune();
     c.driver = 'giocatore';
     c.team = 'a';
     c.roam = false;
     c.path = [];
+    this.lent = !c.keep;
     c.keep = true;
+    this.glide = { from: this.pos.clone(), t: 0, dur: 0.45, seat: true };
     this.car = c;
+    c.net = null;
+    g.coop?.took(c);
     this.crouched = false;
     this.reloadT = 0;
     this.torch = g.stage.dark;
-    this.root.visible = false;
+    this.root.visible = true;
     this.lookT = 2;
     g.ride(c, true);
     g.fx.shake = 0;
@@ -306,6 +424,10 @@ export class Player extends Actor {
     this.car = null;
     c.driver = 'nessuno';
     c.team = 'n';
+    g.coop?.left(c);
+    // resta parcheggiata solo l'ultima auto presa in prestito: le altre spariscono quando sono lontane
+    if (this.lastCar && this.lastCar !== c) this.lastCar.keep = false;
+    this.lastCar = this.lent ? c : null;
     // portiera sinistra; se c'è un muro si esce dall'altra parte
     let best = v3(c.pos.x + q * o, c.pos.y, c.pos.z - s * o), bd = 9;
     for (const [a, b] of [[1, 0.3], [-1, 0.3], [0, -c.spec.L / 2 - 0.8], [0, c.spec.L / 2 + 0.8]]) {
@@ -316,18 +438,21 @@ export class Player extends Actor {
     }
     this.pos.copy(best);
     this.vel.set(0, 0, 0);
+    this.glide = { from: v3(c.pos.x + q * 0.35, c.pos.y + 0.1, c.pos.z - s * 0.35), t: 0, dur: 0.5, seat: true };
+    this.fallTop = best.y;
     this.root.visible = true;
     this.torch = false;
     this.vy = 0;
     this.grounded = true;
-    this.face = this.yaw;
+    this.face = Math.atan2(best.x - c.pos.x, best.z - c.pos.z);
     g.ride(c, false);
     sfx.engine(false);
     sfx.door();
   }
   /** L'auto esplode con Leonardo a bordo: viene sbalzato fuori. */
   ejected(c: Car) {
-    this.exitCar(true);
+    if (this.passenger) this.getOut();
+    else this.exitCar(true);
     this.push.set(this.pos.x - c.pos.x, 0, this.pos.z - c.pos.z).normalize().multiplyScalar(13);
     this.hurt(30, c.pos);
     this.g.godT = Math.max(this.g.godT, 0.6);
@@ -342,14 +467,61 @@ export class Player extends Actor {
       const ry = h.yaw;
       this.pos.set(h.pos.x - Math.cos(ry) * 3, h.pos.y + 0.2, h.pos.z + Math.sin(ry) * 3);
       g.map.col.resolve(this.pos, this.r, 1.8);
+      this.glide = { from: h.pos.clone().setY(h.pos.y + 0.6), t: 0, dur: 0.5, seat: true };
+      this.fallTop = this.pos.y;
       this.root.visible = true;
       this.vy = 0;
     } else if (this.canBoard) this.board(g.heli!);
-    else if (this.nearCar) this.enterCar(this.nearCar);
+  }
+  /** Sale accanto all'amico che guida. */
+  getIn(c: Car) {
+    this.climb = null;
+    this.glide = { from: this.pos.clone(), t: 0, dur: 0.45, seat: true };
+    this.passenger = c;
+    this.crouched = false;
+    this.reloadT = 0;
+    this.lookT = 2;
+    sfx.door();
+    this.g.ui.toast('Guida l\'altro: tu guardati attorno e spara dal finestrino', 3);
+  }
+  getOut() {
+    const c = this.passenger;
+    if (!c) return;
+    const s = Math.sin(c.yaw), q = Math.cos(c.yaw), o = c.spec.W / 2 + 0.65;
+    this.passenger = null;
+    this.pos.set(c.pos.x - q * o, c.pos.y, c.pos.z + s * o);
+    this.g.map.col.resolve(this.pos, this.r, 1.8);
+    this.vel.set(0, 0, 0);
+    this.glide = null;
+    this.fallTop = this.pos.y;
+    this.vy = 0;
+    this.grounded = true;
+    this.root.visible = true;
+    sfx.door();
+  }
+  private riding(dt: number, c: Car) {
+    const g = this.g, i = g.input;
+    if (c.dead || c.gone) { this.getOut(); return; }
+    this.pos.copy(c.pos);
+    this.vel.copy(c.vel);
+    this.r = 1.2; this.h = 1.5; this.flying = this.aiming = this.swim = false; this.grounded = true;
+    if (this.root.visible) this.hu.update(dt, 0, 0, { seat: true, holster: true });
+    this.place(dt);
+    this.root.visible = !!this.glide;
+    this.face = c.yaw;
+    this.heal(dt);
+    this.lookT += dt;
+    if (this.lookT > 1.4 && Math.abs(c.speed) > 2) this.yaw = dampAng(this.yaw, c.yaw, 1.8, dt);
+    if (i.hit('KeyR')) this.reload();
+    this.choose();
+    this.computeAim(150);
+    this.shooting(dt);
+    this.spot.intensity = 0;
+    if (i.hit('KeyE') || i.hit('KeyG')) this.use?.run();
   }
   get canBoard() {
     const h = this.g.heli;
-    return !!h && !this.vehicle && !this.car && h.m.root.visible && Math.hypot(h.pos.x - this.pos.x, h.pos.z - this.pos.z) < 5.5 && Math.abs(h.pos.y - this.pos.y) < 3;
+    return !!h && !h.friend && !this.vehicle && !this.ride && h.m.root.visible && Math.hypot(h.pos.x - this.pos.x, h.pos.z - this.pos.z) < 5.5 && Math.abs(h.pos.y - this.pos.y) < 3;
   }
   board(h: Heli) {
     this.vehicle = h;
@@ -359,11 +531,76 @@ export class Player extends Actor {
     this.pitch = -0.15;
     this.g.ui.toast(this.g.input.touch ? 'Joystick: volo · Sali / Scendi: quota · Trascina: mira' : 'WASD volo · E sale · Q scende · Sinistro mitragliatrice · Destro razzi · G per scendere a terra', 7);
   }
-  look() {
+  /** Che cosa si può fare qui e ora. */
+  private findUse(): Use | null {
+    if (this.dead || this.down > 0 || this.climb) return null;
+    if (this.g.inside) return this.g.spot();
+    if (this.car) return { label: 'Scendi dall\'auto', run: () => this.exitCar() };
+    const r = this.passenger;
+    if (r) return r.driver === 'nessuno' && !r.sealed ? { label: 'Passa al volante', run: () => this.enterCar(r) } : { label: 'Scendi dall\'auto', run: () => (Math.abs(r.speed) > 9 ? this.g.ui.toast('Troppo veloce: digli di frenare, cazzo', 1.5) : this.getOut()) };
+    if (this.vehicle) return this.vehicle.altitude <= 1.2 ? { label: 'Esci dall\'elicottero', run: () => this.toggleVehicle() } : null;
+    const s = this.g.spot();
+    if (s) return s;
+    if (this.canBoard) return { label: 'Sali sull\'elicottero', run: () => this.board(this.g.heli!) };
+    const c = this.nearCar;
+    if (c?.driver === 'amico') return { label: `Sali con ${this.g.coop?.friend ?? 'l\'amico'}`, run: () => this.getIn(c) };
+    return c ? { label: c.driver === 'ia' ? 'Ruba l\'auto' : 'Sali in auto', run: () => this.enterCar(c) } : null;
+  }
+  /** Scala antincendio, in salita o in discesa. */
+  climbLadder(l: Ladder, up: boolean) {
+    const foot = l.base.clone().addScaledVector(l.out, -0.12), head = foot.clone().setY(l.top + 0.35), p = [this.pos.clone(), foot, head, l.roof.clone()];
+    this.climb = { path: up ? p : [this.pos.clone(), head, foot, l.base.clone()], k: 0, yaw: l.yaw + Math.PI };
+    this.vel.set(0, 0, 0);
+    this.crouched = false;
+    this.reloadT = 0;
+  }
+  private climbing(dt: number) {
+    const c = this.climb!, i = Math.floor(c.k), a = c.path[i], b = c.path[i + 1], vert = Math.abs(a.y - b.y) > 2;
+    // in verticale si sale a mani e piedi, agli estremi si scavalca
+    c.k = Math.min(i + 1, c.k + (dt * (vert ? 5.4 : 2.6)) / Math.max(0.5, a.distanceTo(b)));
+    this.pos.lerpVectors(a, b, vert ? c.k - i : ease(c.k - i));
+    if (c.k === i + 1 && vert) sfx.click();
+    this.face = dampAng(this.face, c.yaw, 12, dt);
+    this.yaw = dampAng(this.yaw, c.yaw, this.lookX ? 0 : 1.6, dt);
+    this.hu.update(dt, vert ? 0 : 1.5, 0, { climb: vert, holster: true });
+    this.root.position.copy(this.pos);
+    this.root.rotation.y = this.face;
+    this.spot.intensity = 0;
+    if (c.k >= c.path.length - 1) { this.climb = null; this.vy = 0; this.grounded = true; this.fallTop = this.pos.y; }
+  }
+  /** Atterraggio: molleggio, polvere e, oltre la soglia, danni in proporzione all'altezza. */
+  private landed(h: number) {
+    const g = this.g, p = this.pos;
+    this.hu.impact(clamp(h / 5, 0.12, 1));
+    if (h > 1.4) { g.fx.dust(p, Math.min(16, 3 + h)); sfx.land(clamp(h / 9, 0.12, 1)); }
+    if (h <= SAFE_FALL) return;
+    const d = fallDamage(h, this.maxHp);
+    this.stun = clamp(0.25 + h * 0.05, 0.3, 1.1);
+    g.fx.shake = Math.max(g.fx.shake, clamp(h * 0.06, 0.25, 0.9));
+    this.vel.multiplyScalar(0.2);
+    this.hurt(d, null, true);
+    if (!this.dead && this.down <= 0) g.ui.toast(`Caduta da ${Math.round(h)} m: −${Math.round(d)} salute`, 2.4);
+  }
+  /** Applica lo scivolamento visivo al modello. */
+  private place(dt: number) {
+    const p = this.pos, q = this.glide;
+    this.root.position.copy(p);
+    if (!q) return;
+    q.t += dt / q.dur;
+    if (q.t >= 1) { this.glide = null; return; }
+    this.root.position.lerpVectors(q.from, p, ease(q.t));
+  }
+  look(dt = 0.016) {
     const i = this.g.input, s = 0.0021 * (this.aiming && !this.vehicle ? 0.62 : 1) * (this.onTarget ? 0.6 : 1);
     this.lookT = i.mx || i.my || i.btn[0] ? 0 : this.lookT;
-    this.yaw -= i.mx * s;
-    this.pitch = clamp(this.pitch - i.my * s, this.vehicle ? -1.2 : -1.15, this.vehicle ? 0.7 : 1.05);
+    // sul touch gli eventi arrivano a scatti: si distribuiscono su più fotogrammi
+    this.lookX += i.mx;
+    this.lookY += i.my;
+    const k = i.touch ? 1 - Math.exp(-30 * dt) : 1, mx = this.lookX * k, my = this.lookY * k;
+    this.lookX = Math.abs(this.lookX - mx) < 0.02 ? 0 : this.lookX - mx;
+    this.lookY = Math.abs(this.lookY - my) < 0.02 ? 0 : this.lookY - my;
+    this.yaw -= mx * s;
+    this.pitch = clamp(this.pitch - my * s, this.vehicle ? -1.2 : -1.15, this.vehicle ? 0.7 : 1.05);
   }
   update(dt: number) {
     const g = this.g, i = g.input, map = g.map, p = this.pos;
@@ -373,7 +610,21 @@ export class Player extends Actor {
       this.spot.intensity = 0;
       return;
     }
-    this.look();
+    this.look(dt);
+    this.zip -= dt;
+    this.use = this.findUse();
+    if (this.down > 0) {
+      this.down -= dt;
+      this.hu.update(dt, 0, 0, { dead: true });
+      this.root.position.copy(p);
+      if (this.down <= 0) {
+        // rialzandosi respinge chi gli sta addosso
+        g.fx.ring(v3(p.x, p.y + 0.4, p.z), 7, 0xffc23c, 0.5);
+        for (const a of g.actors) if (a.team === 'e' && !a.dead && dist2D(a.pos, p) < 8) a.knock(v3(a.pos.x - p.x, 0, a.pos.z - p.z).normalize(), 9);
+      }
+      return;
+    }
+    if (this.climb) { this.climbing(dt); return; }
     if (this.vehicle) {
       const h = this.vehicle;
       h.update(dt, true);
@@ -384,23 +635,26 @@ export class Player extends Actor {
       this.spot.intensity = 0;
       this.computeAim(270);
       h.weapons(dt, this.aimPoint);
-      if (i.hit('KeyG')) this.toggleVehicle();
+      if (i.hit('KeyG')) this.use?.run();
       return;
     }
     if (this.car) { this.driving(dt, this.car); return; }
+    if (this.passenger) { this.riding(dt, this.passenger); return; }
     this.r = 0.38; this.h = this.crouched ? 1.15 : 1.8; this.flying = false;
-    if (this.sinceHurt > 5) this.hp = Math.min(this.maxHp, this.hp + dt * 9);
+    this.heal(dt);
 
     this.swim = map.inWater(p.x, p.z) && p.y < -0.3;
-    this.aiming = i.btn[2] && !this.swim;
+    this.stun -= dt;
+    this.aiming = i.btn[2] && !this.swim && !g.inside;
     if (i.hit('KeyC')) this.crouched = !this.crouched;
     const run = i.run && !this.aiming;
     if (run || this.swim) this.crouched = false;
     const f = i.fwd, s = i.side;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), l = Math.max(1, Math.hypot(f, s));
-    const sp = this.swim ? 3 : this.aiming ? 2.7 : this.crouched ? 2.4 : run ? 7.4 : 4.5;
-    const wx = ((fx * f - fz * s) / l) * sp, wz = ((fz * f + fx * s) / l) * sp;
-    const k = this.grounded ? 12 : 3;
+    const sp = this.swim ? 3 : this.aiming ? 2.7 : this.crouched ? 2.4 : run ? (this.zip > 0 ? 9 : 7.4) : g.inside ? 3.2 : 4.5;
+    const wx = ((fx * f - fz * s) / l) * sp * (this.stun > 0 ? 0.25 : 1), wz = ((fz * f + fx * s) / l) * sp * (this.stun > 0 ? 0.25 : 1);
+    // partenza progressiva, frenata un po' più decisa
+    const k = !this.grounded ? 3 : f || s ? 8.5 : 11;
     this.vel.x = damp(this.vel.x, wx, k, dt);
     this.vel.z = damp(this.vel.z, wz, k, dt);
     p.x += (this.vel.x + this.push.x) * dt;
@@ -411,43 +665,58 @@ export class Player extends Actor {
     p.z = clamp(p.z, -map.bz, map.bz);
 
     const ground = Math.max(map.ground(p.x, p.z), map.col.top(p.x, p.z, p.y, this.r * 0.6));
-    if (i.hit('Space') && this.grounded && !this.swim) { this.vy = 6.6; this.grounded = false; this.crouched = false; }
+    if (i.hit('Space') && this.grounded && !this.swim && this.stun <= 0 && !g.inside) { this.vy = 6.6; this.grounded = false; this.crouched = false; }
     if (this.grounded) {
+      this.fallTop = p.y;
       if (p.y - ground > 0.5 && !map.inWater(p.x, p.z)) { this.grounded = false; this.vy = 0; }
       else p.y = damp(p.y, ground, 14, dt);
     } else {
-      this.vy -= 18 * dt;
+      this.vy = Math.max(-45, this.vy - 18 * dt);
       p.y += this.vy * dt;
+      this.fallTop = Math.max(this.fallTop, p.y);
       if (p.y <= ground && this.vy <= 0) {
         p.y = ground;
         this.grounded = true;
         if (map.inWater(p.x, p.z)) { g.fx.splash(p, 20); sfx.splash(); }
-        else if (this.vy < -7) g.fx.dust(p, 6);
+        else this.landed(this.fallTop - p.y);
+        this.vy = 0;
+        if (this.dead || this.down > 0) return;
       }
     }
     if (this.swim && (this.stepT -= dt) <= 0 && Math.hypot(this.vel.x, this.vel.z) > 1) { this.stepT = 0.4; g.fx.splash(p, 5, 0.6); }
 
     // armi
-    this.choose();
+    if (!g.inside) this.choose();
     if (i.hit('KeyF')) { this.torch = !this.torch; sfx.click(); }
-    if (i.hit('KeyG')) this.toggleVehicle();
-    else if (i.hit('KeyE') && this.nearCar) this.enterCar(this.nearCar);
-    if (this.vehicle || this.car) return;
+    if ((i.hit('KeyE') || i.hit('KeyG')) && this.use) {
+      const was = g.inside;
+      this.use.run();
+      if (this.vehicle || this.ride || this.climb || g.inside !== was) return;
+    }
     this.computeAim(200);
-    this.shooting(dt);
+    if (g.inside || g.calm) { this.sinceShot = 9; this.reloadT = 0; }
+    else this.shooting(dt);
 
     const armed = this.aiming || this.sinceShot < 0.9;
-    const moving = Math.hypot(this.vel.x, this.vel.z) > 0.6;
+    const moving = Math.hypot(this.vel.x, this.vel.z) > 0.6, f0 = this.face;
     if (armed) this.face = dampAng(this.face, this.yaw, 18, dt);
-    else if (moving) this.face = dampAng(this.face, Math.atan2(this.vel.x, this.vel.z), 11, dt);
+    else if (moving) this.face = dampAng(this.face, Math.atan2(this.vel.x, this.vel.z), 9.5, dt);
+    this.turn = damp(this.turn, clamp(angDiff(f0, this.face) / Math.max(dt, 0.004) / 4, -1, 1), 7, dt);
     const c = Math.cos(this.face), q = Math.sin(this.face);
-    this.hu.update(dt, this.vel.x * q + this.vel.z * c, -this.vel.x * c + this.vel.z * q, { aiming: armed, pitch: this.pitch, crouch: this.crouched, air: !this.grounded, swim: this.swim });
-    this.root.position.copy(p);
+    this.hu.update(dt, this.vel.x * q + this.vel.z * c, -this.vel.x * c + this.vel.z * q, {
+      aiming: armed, pitch: this.pitch, crouch: this.crouched, air: !this.grounded, swim: this.swim, turn: this.turn, drop: this.fallTop - p.y, phone: this.calling,
+      seat: !!this.glide && this.glide.t < 0.35, holster: !armed && !g.combat && this.sinceShot > 4,
+    });
+    this.place(dt);
     this.root.rotation.y = this.face;
 
     this.spot.intensity = damp(this.spot.intensity, this.torch ? 190 : 0, 20, dt);
     this.spot.position.set(p.x - fz * 0.25, p.y + (this.crouched ? 1 : 1.5), p.z + fx * 0.25).addScaledVector(v3(fx, 0, fz), 0.45);
     this.spot.target.position.copy(this.aimPoint);
+  }
+  private heal(dt: number) {
+    const r = rules();
+    if (this.sinceHurt > r.delay) this.hp = Math.min(this.maxHp, this.hp + dt * r.regen * (save.has('watch') ? 1.4 : 1));
   }
   private choose() {
     const i = this.g.input;
@@ -461,17 +730,24 @@ export class Player extends Actor {
     const g = this.g, i = g.input, p = this.pos;
     // sul joystick la diagonale non deve togliere gas
     const gas = i.touch ? clamp(i.fwd * 1.6, -1, 1) : i.fwd, st = i.touch ? clamp(i.side * 1.15, -1, 1) : i.side;
-    c.drive(dt, c.burn >= 0 && c.hp <= 0 ? 0 : gas, st, i.key('Space'));
+    const boarding = !!this.glide;
+    c.drive(dt, boarding || (c.burn >= 0 && c.hp <= 0) ? 0 : gas, st, i.key('Space'));
     p.copy(c.pos);
     this.vel.copy(c.vel);
     this.r = 1.2; this.h = 1.5; this.flying = false; this.aiming = false; this.swim = false; this.grounded = true;
-    this.root.position.copy(p);
-    if (this.sinceHurt > 5) this.hp = Math.min(this.maxHp, this.hp + dt * 9);
-    if (c.burn > 0) g.ui.toast('L\'auto sta per esplodere: scendi!', 0.4);
+    // il corpo scivola al posto di guida, poi lo nasconde l'abitacolo
+    if (this.root.visible) this.hu.update(dt, 0, 0, { seat: true, holster: true });
+    this.place(dt);
+    this.root.rotation.y = dampAng(this.root.rotation.y, c.yaw, 12, dt);
+    this.root.visible = !!this.glide;
+    this.face = c.yaw;
+    this.heal(dt);
+    if (c.burn > 0) g.ui.toast('Sta per saltare tutto: scendi, cazzo!', 0.4);
     // la visuale torna dietro l'auto quando non la si muove
     this.lookT += dt;
     if (this.lookT > 0.9 && Math.abs(c.speed) > 2) {
-      this.yaw = dampAng(this.yaw, c.yaw, c.speed > 0 ? 2.8 : 0, dt);
+      const k = clamp((this.lookT - 0.9) / 0.8, 0, 1);
+      this.yaw = dampAng(this.yaw, c.yaw, c.speed > 0 ? 2.8 * k : 0, dt);
       this.pitch = damp(this.pitch, -0.13, 2, dt);
     }
     if (i.hit('KeyF')) { this.torch = !this.torch; sfx.click(); }
@@ -484,17 +760,17 @@ export class Player extends Actor {
     this.spot.intensity = damp(this.spot.intensity, this.torch ? 260 : 0, 12, dt);
     this.spot.position.set(p.x + s * (l - 0.1), p.y + 0.95, p.z + q * (l - 0.1));
     this.spot.target.position.set(p.x + s * (l + 14), p.y + 0.1, p.z + q * (l + 14));
-    if (i.hit('KeyE') || i.hit('KeyG')) this.exitCar();
+    if (i.hit('KeyE') || i.hit('KeyG')) this.use?.run();
   }
   private computeAim(range: number) {
     const cam = this.g.stage.cam;
     const d = cam.getWorldDirection(v3());
     // si ignora ciò che sta tra la telecamera e Leonardo
-    const o = cam.position.clone().addScaledVector(d, (this.vehicle ? 14 : this.car ? this.dist * 0.9 : this.dist) * 0.95);
+    const o = cam.position.clone().addScaledVector(d, (this.vehicle ? 14 : this.ride ? this.dist * 0.9 : this.dist) * 0.95);
     const h = this.g.hitscan(o, d, range, 'a', 1.1);
     this.aimPoint.copy(h.point);
     this.onTarget = this.g.input.touch && !!h.actor && h.actor.team === 'e';
-    if (!this.car || h.actor?.team === 'e') return;
+    if (!this.ride || h.actor?.team === 'e') return;
     // guidare e mirare insieme è difficile: si aggancia il nemico più vicino al mirino
     const c = v3(), me = this.center(v3());
     let b = 0.955;
@@ -527,7 +803,7 @@ export class Player extends Actor {
     if (this.swim || this.cd > 0 || !(w.auto ? i.btn[0] || this.shotQueued > 0 : this.shotQueued > 0)) return;
     this.shotQueued = 0;
     if (this.mag <= 0) { sfx.empty(); this.reload(); return; }
-    const c = this.car;
+    const c = this.ride;
     if (c && (w.kind === 'razzo' || w.kind === 'onda')) { g.ui.toast('Arma troppo grande per il finestrino: cambia arma', 1.5); return; }
     this.ammo[this.weapon] = this.mag - 1;
     this.cd = 1 / save.rate(this.weapon);
@@ -554,16 +830,19 @@ export class Player extends Actor {
     this.pitch += w.kind === 'colpo' ? 0.0035 : 0.018;
     sfx.shot(w.kind, 0);
     if (w.kind === 'colpo' || w.kind === 'pallettoni') {
+      const ends: V3[] = [];
       for (let n = 0; n < (w.kind === 'pallettoni' ? 9 : 1); n++) {
         const h = g.hitscan(m, jit(sp), w.range, 'a', 1.15);
+        ends.push(h.point);
         g.fx.tracer(m, h.point);
         if (h.actor) {
           const head = h.point.y > h.actor.pos.y + h.actor.h * 0.83 && h.actor.h < 2.4;
           h.actor.hurt(dmg * (head ? 1.8 : 1), this.pos, true);
           h.actor.knock(base, w.kind === 'pallettoni' ? 1.2 : 0.4);
           g.fx.sparks(h.point, 5, 0xffd0a0, 3);
-        } else if (h.wall) { g.fx.sparks(h.point, 4); g.fx.dust(h.point, 2); }
+        } else if (h.wall) { g.fx.sparks(h.point, 4); g.fx.dust(h.point, 2); g.map.props?.glass(g, h.point.x, h.point.y, h.point.z, 0.4, true); }
       }
+      g.coop?.fire(w.kind, m, ends);
       g.fx.muzzle(m, 0xffc070, w.kind === 'pallettoni' ? 1.8 : 1);
     } else if (w.kind === 'plasma') {
       g.shootProjectile('plasma', m, jit(sp), 75, dmg, 2.2, 'a', true);
@@ -574,46 +853,60 @@ export class Player extends Actor {
       g.fx.shake = 0.35;
     } else {
       g.sonicWave(m, base, dmg, w.range);
+      g.coop?.fire('onda', m, [m.clone().addScaledVector(base, 6)]);
       g.fx.shake = 0.55;
     }
     if (this.mag <= 0) this.reload();
   }
   camera(dt: number) {
-    const g = this.g, cam = g.stage.cam;
+    const g = this.g, cam = g.stage.cam, cut = dt >= 0.5;
     const cp = Math.cos(this.pitch);
     const look = v3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
     const right = v3(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
     let pivot: V3, want: number, fov = 62;
+    const mode = this.vehicle ? 2 : this.ride ? 1 : 0;
     if (this.vehicle) {
       pivot = v3(this.vehicle.pos.x, this.vehicle.pos.y + 4.6, this.vehicle.pos.z);
       want = 14;
       fov = 66;
-    } else if (this.car) {
-      const c = this.car, big = c.spec.H > 1.7;
+    } else if (this.ride) {
+      const c = this.ride, big = c.spec.H > 1.7;
       pivot = v3(c.pos.x, c.pos.y + (big ? 2.5 : 1.95), c.pos.z);
       want = big ? 7.6 : 6.4;
       fov = 62 + Math.min(14, Math.abs(c.speed) * 0.45);
     } else {
+      const lying = this.dead || this.down > 0;
       this.shoulder = damp(this.shoulder, this.aiming ? 0.62 : 0.5, 8, dt);
-      const y = this.dead ? 0.8 : this.crouched ? 1.2 : this.swim ? 1.75 : 1.62;
-      pivot = v3(this.root.position.x, this.root.position.y + y, this.root.position.z);
+      this.eye = damp(this.eye, lying ? 0.8 : this.crouched ? 1.2 : this.swim ? 1.75 : 1.62, 9, dt);
+      // la scivolata del modello non deve trascinare la visuale: ci pensa lo scarto smorzato qui sotto
+      const b = this.glide ? this.pos : this.root.position;
+      pivot = v3(b.x, b.y + this.eye, b.z);
       const sd = Math.min(this.shoulder, g.map.col.ray(pivot.x, pivot.y, pivot.z, right.x, 0, right.z, 1, true) - 0.2);
       pivot.addScaledVector(right, sd);
-      want = this.dead ? 5 : this.aiming ? 1.7 : 3.4;
+      want = lying ? 5 : this.aiming ? 1.7 : g.inside ? 3.7 : this.climb ? 4.6 : 3.4;
       if (this.aiming) fov = 46;
-      else if (Math.hypot(this.vel.x, this.vel.z) > 6) fov = 68;
+      else if (Math.hypot(this.vel.x, this.vel.z) > 6) fov = 67;
     }
-    const hit = g.map.col.ray(pivot.x, pivot.y, pivot.z, -look.x, -look.y, -look.z, want + 0.3, true) - 0.3;
-    let d = clamp(hit, 0.35, want);
+    // da piedi ad auto e viceversa il punto d'osservazione scorre, non salta
+    if (cut || this.mode < 0) this.off.set(0, 0, 0);
+    else if (mode !== this.mode) { this.off.add(this.pivot).sub(pivot); if (this.off.length() > 9) this.off.set(0, 0, 0); }
+    if (cut || this.mode < 0) { this.want = want; this.dist = want; }
+    this.mode = mode;
+    this.pivot.copy(pivot);
+    this.off.multiplyScalar(Math.exp(-6 * dt));
+    pivot.add(this.off);
+    this.want = damp(this.want, want, this.aiming ? 11 : 5, dt);
+    const hit = g.map.col.ray(pivot.x, pivot.y, pivot.z, -look.x, -look.y, -look.z, this.want + 0.3, true) - 0.3;
+    let d = clamp(hit, 0.35, this.want);
     const gy = g.map.ground(pivot.x, pivot.z) + 0.25;
     if (look.y > 0 && pivot.y - look.y * d < gy) d = Math.max(0.35, (pivot.y - gy) / look.y);
-    this.dist = d < this.dist ? d : damp(this.dist, d, 7, dt);
+    this.dist = d < this.dist ? damp(this.dist, d, 32, dt) : damp(this.dist, d, 5, dt);
     cam.position.copy(pivot).addScaledVector(look, -this.dist);
     const sh = g.fx.shake * g.fx.shake * 0.35 * (this.vehicle ? 2.5 : 1);
     cam.position.add(v3(rand(-sh, sh), rand(-sh, sh), rand(-sh, sh)));
     cam.lookAt(cam.position.x + look.x, cam.position.y + look.y, cam.position.z + look.z);
     fov = g.stage.fit(fov);
-    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = damp(cam.fov, fov, 10, dt); cam.updateProjectionMatrix(); }
-    if (!this.vehicle && !this.car && !this.dead) this.root.visible = this.dist > 0.75;
+    if (cut || Math.abs(cam.fov - fov) > 0.05) { cam.fov = damp(cam.fov, fov, 6, dt); cam.updateProjectionMatrix(); }
+    if (!this.vehicle && !this.ride && !this.dead) this.root.visible = this.dist > 0.75;
   }
 }

@@ -1,27 +1,34 @@
-﻿import type { Game } from './game';
+import type { Game } from './game';
 import type { Actor } from './actors';
-import { Soldier, Struct } from './actors';
+import { Goon, Struct } from './actors';
 import { MISSIONS } from './missions';
 import { COUNTRIES, type Country, type Continent } from './countries';
 import { CONTINENTS, progress, WorldMap } from './worldmap';
-import { CONTINENT_BONUS, MAX_LEVEL, save, STATS, W, WEAPONS, type Stat, type WeaponId } from './weapons';
+import { CONTINENT_BONUS, MAX_LEVEL, save, STATS, W, WEAPONS, type Diff, type Stat, type WeaponId } from './weapons';
 import { clamp, euro, type V3 } from './util';
 import { sfx } from './audio';
 import { TouchControls } from './touch';
 import { Car } from './car';
 import { portrait, whoIs } from './scene';
 import { route } from './roads';
+import { DIFFS, RULES } from './rules';
+import { FIND, count, TOTAL, type FindKind } from './explore';
+import { goTo, phoneDo, phonePage, unread, type App } from './phone';
+import type { Shop } from './shops';
+import { SHOP_SITES } from './sites';
+import { cleanName } from './coop';
+import { cleanCode, CODE_LEN, codeFrom, drawQR, joinLink, newCode, Scanner } from './net';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector(s) as T;
 const KEYS: [string, string][] = [
   ['W A S D', 'Muoviti'], ['Mouse', 'Guarda e mira'], ['Click sinistro', 'Spara'], ['Click destro', 'Mira di precisione'],
   ['Shift', 'Corri'], ['Spazio', 'Salta'], ['C', 'Accovacciati dietro le coperture'], ['R', 'Ricarica'],
-  ['F', 'Torcia tattica'], ['1 – 6 / rotella', 'Cambia arma'], ['E', 'Sali in auto o rubala'], ['G', 'Sali o scendi dall\'elicottero'], ['B', 'Armeria'],
+  ['F', 'Torcia'], ['1 – 6 / rotella', 'Cambia arma'], ['E', 'Usa: auto, elicottero, negozi, scale, cannocchiali'], ['T', 'Telefono'], ['B', 'Armeria'],
   ['M', 'Mappa mondo'], ['Esc', 'Pausa'],
 ];
 const KEYS_H: [string, string][] = [
   ['W A S D', 'Avanti, indietro, laterale'], ['E / Q', 'Sali / scendi di quota'], ['Mouse', 'Direzione e mira'],
-  ['Click sinistro', 'Mitragliatrice'], ['Click destro', 'Razzi'], ['Shift', 'Spinta extra'],
+  ['Click sinistro', 'Mitragliatrice'], ['Click destro', 'Razzi'], ['Shift', 'Spinta extra'], ['G', 'Esci, dopo l\'atterraggio'],
 ];
 const KEYS_C: [string, string][] = [
   ['W / S', 'Gas / freno e retromarcia'], ['A D', 'Sterzo'], ['Spazio', 'Freno a mano: derapa'], ['Mouse', 'Guarda e mira dal finestrino'],
@@ -34,7 +41,7 @@ const KEYS_CT: [string, string][] = [
 const KEYS_T: [string, string][] = [
   ['Joystick', 'Muoviti: spingilo fino al bordo per correre'], ['Trascina a destra', 'Guarda e mira'], ['Spara', 'Tieni premuto; trascina per correggere la mira'],
   ['Mira', 'Attiva o disattiva la mira di precisione'], ['Salta', 'Salta'], ['Giù', 'Accovacciati dietro le coperture'], ['Ricarica', 'Ricarica l\'arma'],
-  ['Arma', 'Passa all\'arma successiva'], ['Torcia', 'Accendi o spegni la torcia'], ['In alto', 'Armeria, Mappa Mondo e Menu'],
+  ['Arma', 'Passa all\'arma successiva'], ['Torcia', 'Accendi o spegni la torcia'], ['Pulsante giallo', 'Usa: auto, negozi, scale, cannocchiali'], ['In alto', 'Telefono, armeria, mappa mondo e menu'],
 ];
 const KEYS_HT: [string, string][] = [
   ['Joystick', 'Avanti, indietro, laterale; al bordo dà più spinta'], ['Sali / Scendi', 'Tieni premuto per cambiare quota'], ['Trascina a destra', 'Direzione e mira'],
@@ -42,7 +49,19 @@ const KEYS_HT: [string, string][] = [
 ];
 const keysHtml = (k: [string, string][]) => `<dl class="keys">${k.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
 
-type Overlay = '' | 'pausa' | 'armeria' | 'mappa' | 'fine';
+type Overlay = '' | 'pausa' | 'armeria' | 'mappa' | 'fine' | 'telefono' | 'negozio' | 'coop';
+const svg = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const IC = {
+  tel: svg('M7 2h10v20H7V2ZM10.5 19h3'), armi: svg('M3 8h18v4h-8l-1 3H8l-1 5H3l2-8H3V8Z'),
+  mondo: svg('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18'), menu: svg('M4 6h16M4 12h16M4 18h16'),
+};
+/** Safari su iPhone o iPad (gli iPad recenti si dichiarano Mac), fuori dalla modalità app. */
+export function needsHomeHint(ua = navigator.userAgent, touch = navigator.maxTouchPoints, alone = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone === true) {
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch > 1);
+  return ios && !alone && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|DuckDuckGo|GSA\/|Instagram|FBAN|FBAV/.test(ua);
+}
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const HINT = 'leonesewar-home';
 
 export class UI {
   private root = document.getElementById('ui')!;
@@ -64,15 +83,21 @@ export class UI {
   private pad: TouchControls;
   private way: V3[] = [];
   private wayT = 0;
+  private els = new Map<string, HTMLElement>();
+  private tick = 0;
+  private noticeT = 0;
+  private shopOn: Shop | null = null;
+  private hintOff = false;
+  private scan: Scanner | null = null;
 
   constructor(private g: Game) {
     this.root.innerHTML = `
       <div id="touch" hidden></div>
       <div id="hud" hidden>
-        <div class="tl"><div class="goal"><b id="goal"></b><span id="goalsub"></span></div></div>
+        <div class="tl"><div class="goal"><b id="goal"></b><span id="goalsub"></span></div><div id="mate" hidden></div></div>
         <div class="tr"><div id="money"></div><div id="feed"></div>
           <div class="wpn"><span id="wname"></span><b id="ammo"></b></div>
-          <div class="hbtns"><button data-act="armeria"><kbd>B</kbd> Armeria</button><button data-act="mappa"><kbd>M</kbd> Mappa<span class="donly"> Mondo</span></button><button data-act="pausa" class="tonly">Menu</button></div>
+          <div class="hbtns"><button data-act="tel" data-v="home" id="bphone" aria-label="Telefono">${IC.tel}<kbd>T</kbd><span>Telefono</span><em id="badge" hidden></em></button><button data-act="armeria" aria-label="Armeria">${IC.armi}<kbd>B</kbd><span>Armeria</span></button><button data-act="mappa" aria-label="Mappa Mondo">${IC.mondo}<kbd>M</kbd><span>Mappa Mondo</span></button><button data-act="pausa" class="tonly" aria-label="Menu">${IC.menu}</button></div>
         </div>
         <div class="bl"><canvas id="radar" width="420" height="420"></canvas><div id="place"></div></div>
         <div id="boss" hidden><span></span><i><em></em></i></div>
@@ -83,14 +108,19 @@ export class UI {
         <div id="heli" hidden></div>
         <div id="wp" hidden><i></i><span></span></div>
         <div id="use" class="donly" hidden></div>
+        <button id="notice" data-act="tel" data-v="messaggi"></button>
+        <div id="ring"></div>
         <div id="relock" hidden>Clicca per riprendere il controllo del mouse</div>
       </div>
       <div id="cine" data-act="avanti" hidden><div class="bar"></div><div class="card"></div><div class="bar"><span class="donly">Spazio o click: avanti</span><span class="donly">Esc: salta la scena</span><button class="tonly" data-act="salta">Salta la scena</button><button class="tonly go" data-act="avanti">Avanti</button></div></div>
       <div id="talk" data-act="avanti" hidden><div class="bar"></div>
         <div class="box"><img id="tface" alt=""><div><b id="tname"></b><p id="ttext"></p></div></div>
         <div class="bar"><span class="donly">Click o Spazio: avanti · Esc: salta</span><button class="tonly" data-act="salta">Salta</button><i id="tdots"></i><button class="tonly go" data-act="avanti">Avanti</button></div></div>
+      <div id="pano" hidden><b></b><span>Tocca per continuare</span></div>
+      <div id="fade"></div>
       <div id="screen"></div>
-      <div id="load" hidden><b>LEONESE 2027</b><span>Caricamento…</span></div>`;
+      <div id="ios" hidden></div>
+      <div id="load" hidden><b>Leonese War</b><span>Caricamento…</span></div>`;
     this.screen = $('#screen');
     this.hudEl = $('#hud');
     this.radar = $<HTMLCanvasElement>('#radar').getContext('2d')!;
@@ -105,11 +135,28 @@ export class UI {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
       if (!b) return;
       e.preventDefault();
-      this.act(b.dataset.act!, '');
+      sfx.init();
+      this.act(b.dataset.act!, b.dataset.v ?? '');
     }, { passive: false });
     this.pad = new TouchControls(g, $('#touch'));
-    this.root.addEventListener('input', (e) => { if ((e.target as HTMLElement).id === 'cerca') this.list(); });
+    this.root.addEventListener('input', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.id === 'cerca') this.list();
+      else if (t.id === 'nick') { save.d.nick = cleanName(t.value); save.write(); }
+      else if (t.id === 'codice') { const c = codeFrom(t.value) || cleanCode(t.value); if (t.value !== c) t.value = c; }
+    });
+    this.root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target as HTMLElement).id === 'codice') this.act('coopentra', ''); });
     addEventListener('pointerdown', () => sfx.init());
+    // tocco sulla mappa della città: imposta la destinazione
+    this.root.addEventListener('click', (e) => {
+      const c = e.target as HTMLElement;
+      if (c.id !== 'city' || this.g.mode !== 'play') return;
+      const b = c.getBoundingClientRect(), S = 260;
+      const x = clamp(((e.clientX - b.left) / b.width - 0.5) * S, -122, 122), z = clamp(((e.clientY - b.top) / b.height - 0.5) * S, -122, 122);
+      this.g.waypoint = this.g.player.pos.clone().set(x, 0, z);
+      sfx.check();
+      this.cityMap();
+    });
   }
 
   // ---------- azioni ----------
@@ -142,6 +189,30 @@ export class UI {
       case 'armeria': this.armory(); break;
       case 'mappa': this.world(); break;
       case 'chiudi': this.close(); break;
+      case 'tel': { const [app, arg] = v.split(':'); this.phone(app as App, arg); break; }
+      case 'telfai': {
+        if (v === 'garage') { this.phone('garage'); break; }
+        const t = phoneDo(g, v);
+        if (v.startsWith('usa:')) this.phone('zaino');
+        else this.close();
+        if (t) this.toast(t, 4);
+        break;
+      }
+      case 'vai': { const t = goTo(g, v); this.close(); if (t) this.toast(t, 3); break; }
+      case 'diff': {
+        save.d.diff = v as Diff;
+        save.write();
+        g.player.retune();
+        if (g.mode === 'play') g.revives = RULES[save.d.diff].revive;
+        this.refreshOpts();
+        break;
+      }
+      case 'articolo': this.buyItem(v); break;
+      case 'indossa': save.d.look = v; save.write(); g.player.dress(); this.shop(this.shopOn!, 'Ti sta benissimo!'); break;
+      case 'torna': if (this.shopOn) this.shop(this.shopOn); else this.close(); break;
+      case 'ioschiudi': this.hintOff = true; this.homeHint(); break;
+      case 'iosmai': try { localStorage.setItem(HINT, '1'); } catch { /* senza archiviazione vale solo per ora */ } this.hintOff = true; this.homeHint(); break;
+      case 'continua': { const q = save.d.resume!; g.start({ type: 'mission', n: q.n }, q.cp); break; }
       case 'suono': sfx.setOn(!save.d.sound); this.refreshOpts(); break;
       case 'qualita':
         save.d.quality = save.d.quality === 'bassa' ? 'media' : save.d.quality === 'media' ? 'alta' : 'bassa';
@@ -167,12 +238,35 @@ export class UI {
         break;
       }
       case 'invia': this.auto(); break;
+      case 'coop': this.coopHome(); break;
+      case 'coopcrea': g.openCoop(true, newCode(), this.nick()); this.lobby(); break;
+      case 'cooplobby': this.lobby(); break;
+      case 'coopentra': {
+        const c = v || codeFrom($<HTMLInputElement>('#codice', this.screen)?.value ?? '');
+        if (c.length !== CODE_LEN) { this.coopNote(`Il codice ha ${CODE_LEN} caratteri: controllalo.`); break; }
+        g.openCoop(false, c, this.nick());
+        this.lobby();
+        break;
+      }
+      case 'coopqr': this.scanner(); break;
+      case 'coopaspetta': g.start({ type: 'open' }); break;
+      case 'coopcopia': void this.copy(joinLink(g.coop?.net.code ?? '')); break;
+      case 'coopcondividi': navigator.share({ title: 'Leonese War', text: `Entra nella mia partita di Leonese War. Codice: ${g.coop?.net.code}`, url: joinLink(g.coop?.net.code ?? '') }).catch(() => undefined); break;
+      case 'coopchiudi': {
+        const play = g.mode === 'play';
+        g.endCoop('');
+        if (play && g.mode === 'play') { this.close(); this.toast('Co-op chiuso: la città resta tutta tua', 3); } else if (g.mode === 'menu') this.coopHome();
+        break;
+      }
     }
   }
   private set(html: string, cls: string) {
     if (!cls.includes('world')) { this.wm?.destroy(); this.wm = null; }
+    this.scan?.close();
+    this.scan = null;
     this.screen.className = cls;
     this.screen.innerHTML = html;
+    this.homeHint();
   }
   hideAll() {
     this.set('', '');
@@ -184,48 +278,150 @@ export class UI {
   }
   private refreshOpts() {
     this.screen.querySelectorAll<HTMLElement>('[data-act="suono"]').forEach((e) => (e.textContent = `Audio: ${save.d.sound ? 'acceso' : 'spento'}`));
+    const d = this.screen.querySelector('.diff');
+    if (d) d.outerHTML = this.diff();
     this.screen.querySelectorAll<HTMLElement>('[data-act="qualita"]').forEach((e) => (e.textContent = `Grafica: ${save.d.quality}`));
+  }
+  /** Selettore di difficoltà: stesso aspetto in menu, pausa e telefono. */
+  private diff() {
+    return `<div class="diff" role="group" aria-label="Difficoltà"><span>Difficoltà</span><div>${DIFFS.map((d) => `<button data-act="diff" data-v="${d}" class="${save.d.diff === d ? 'on' : ''}" aria-pressed="${save.d.diff === d}">${RULES[d].name}</button>`).join('')}</div><small>${RULES[save.d.diff].info}</small></div>`;
+  }
+  settings() { return this.diff() + this.opts(); }
+  /** Suggerimento per giocare a schermo intero da iPhone e iPad. */
+  private homeHint() {
+    let never = false;
+    try { never = localStorage.getItem(HINT) === '1'; } catch { /* si mostra comunque */ }
+    const e = this.el('ios'), on = this.g.mode === 'menu' && !this.hintOff && !never && !this.screen.querySelector('.coop') && needsHomeHint();
+    if (e.hidden !== on) return;
+    e.hidden = !on;
+    if (on) e.innerHTML = `<button class="x" data-act="ioschiudi" aria-label="Chiudi">×</button><b>Gioca a schermo intero</b>
+      <ol><li>Tocca <i>${svg('M12 15V3M8 6.5 12 3l4 3.5M6 10H4v11h16V10h-2')}</i> <strong>Condividi</strong> nella barra di Safari</li><li>Scegli <strong>Aggiungi alla schermata Home</strong></li><li>Apri <strong>Leonese War</strong> dalla nuova icona</li></ol>
+      <small>Dall'icona i progressi ripartono da zero: conviene farlo subito.</small><button data-act="iosmai">Non mostrare più</button>`;
+  }
+  private el(id: string) {
+    let e = this.els.get(id);
+    if (!e) this.els.set(id, (e = $('#' + id)));
+    return e;
   }
   private opts() {
     return `<div class="opts"><button data-act="suono">Audio: ${save.d.sound ? 'acceso' : 'spento'}</button><button data-act="qualita">Grafica: ${save.d.quality}</button>${document.fullscreenEnabled ? '<button class="tonly" data-act="schermo">Schermo intero</button>' : ''}</div>`;
   }
 
+  // ---------- co-op ----------
+  private nick() { return cleanName(save.d.nick) || (Math.random() < 0.5 ? 'Socio' : 'Compare'); }
+  private nickField() { return `<label class="nick">Il tuo soprannome<input id="nick" maxlength="14" autocomplete="off" placeholder="Socio" value="${esc(cleanName(save.d.nick))}"></label>`; }
+  private coopNote(t: string) { const e = $('#coopnote', this.screen); if (e) e.textContent = t; }
+  /** Prima pagina del co-op: creare, scrivere il codice o inquadrare il QR. */
+  private coopHome(note = '') {
+    this.menuPage = () => this.coopHome();
+    this.set(`<div class="page coop"><header><h2>Gioca in due</h2><button data-act="menu">Indietro</button></header>
+      <p class="note" id="coopnote" role="status">${esc(note)}</p>
+      ${this.nickField()}
+      <section><h3>Crea una partita</h3><p>Ricevi un codice e un QR da far inquadrare al tuo socio.</p><button class="go" data-act="coopcrea">Crea partita</button></section>
+      <section><h3>Entra in una partita</h3><p>Scrivi il codice dell'altro telefono, o inquadra il suo QR.</p>
+        <div class="row"><input id="codice" maxlength="80" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Codice" aria-label="Codice della partita"><button class="go" data-act="coopentra">Entra</button><button data-act="coopqr">Inquadra il QR</button></div></section>
+      <small>Serve internet su tutti e due i telefoni. Per farli incontrare il gioco usa il servizio pubblico PeerJS: riceve solo il codice e i dati tecnici del collegamento. Con lo stesso Wi-Fi funziona meglio; alcune reti mobili bloccano il collegamento diretto.</small></div>`, 'menu solid');
+  }
+  /** Arrivo da un link o da un QR letto con la fotocamera del telefono: basta un tocco. */
+  coopLink(code: string) {
+    this.menuPage = () => this.coopLink(code);
+    this.set(`<div class="page coop"><header><h2>Ti hanno invitato</h2><button data-act="menu">Menu</button></header>
+      <p class="note" id="coopnote" role="status"></p><div class="code">${code}</div>${this.nickField()}
+      <button class="go big" data-act="coopentra" data-v="${code}">Entra nella partita</button></div>`, 'menu solid');
+  }
+  /** Attesa: chi ospita vede codice e QR, chi entra lo stato del collegamento. */
+  private lobby() {
+    const g = this.g, c = g.coop;
+    if (!c) { this.coopHome(); return; }
+    const play = g.mode === 'play', s = c.net.state, code = c.net.code;
+    if (play) this.open('coop');
+    else this.menuPage = () => this.lobby();
+    const stop = `<button data-act="coopchiudi">${c.active ? 'Chiudi il co-op' : 'Annulla'}</button>`, back = play ? '<button data-act="chiudi">Torna in città</button>' : '';
+    if (c.guest) {
+      const t = s === 'collegato' ? 'Collegati! Carico la città…' : s === 'collego' ? 'Mi collego all\'altro telefono…' : 'Cerco la partita…';
+      this.set(`<div class="${play ? 'dialog' : 'page'} coop"><header><h2>${c.active ? `In città con ${esc(c.friend)}` : 'Entro nella partita'}</h2></header><div class="code">${code}</div>${c.active ? '' : `<p class="note" role="status">${t}</p>`}<div class="row">${back}${stop}</div></div>`, play ? 'modal' : 'menu solid');
+      return;
+    }
+    const wait = s === 'avvio' ? 'Preparo la partita…' : c.active ? `${esc(c.friend)} è collegato` : s === 'collegato' ? 'Collegati! Carico la città…' : 'Aspetto il tuo socio…';
+    const ready = s !== 'avvio' && !c.active;
+    this.set(`<div class="${play ? 'dialog wide' : 'page'} coop"><header><h2>La tua partita</h2></header>
+      <div class="lobby">${ready ? '<canvas id="qr" width="10" height="10" role="img" aria-label="QR per entrare nella partita"></canvas>' : ''}
+      <div>${s === 'avvio' ? '' : `<div class="code">${code}</div>`}<p class="note" role="status">${wait}</p>
+      ${ready ? `<p>L'altro inquadra il QR con la fotocamera, apre il link, o scrive il codice in «Gioca in due».</p><p class="link">${esc(joinLink(code))}</p>
+      <div class="row">${typeof navigator.share === 'function' ? '<button class="go" data-act="coopcondividi">Condividi</button>' : ''}<button data-act="coopcopia">Copia il link</button></div>` : ''}
+      <div class="row">${play ? back : ready ? '<button data-act="coopaspetta">Entra in città intanto</button>' : ''}${stop}</div></div></div></div>`, play ? 'modal' : 'menu solid');
+    const q = $<HTMLCanvasElement>('#qr', this.screen);
+    if (q) drawQR(q, joinLink(code)).catch(() => { q.hidden = true; });
+  }
+  private scanner() {
+    this.menuPage = () => this.coopHome();
+    this.set(`<div class="page coop"><header><h2>Inquadra il QR</h2><button data-act="coop">Indietro</button></header>
+      <div class="scan"><video playsinline muted></video><i></i></div><p class="note" id="coopnote" role="status">Punta la fotocamera sul QR dell'altro telefono.</p></div>`, 'menu solid');
+    this.scan = new Scanner($<HTMLVideoElement>('video', this.screen), (c) => { sfx.check(); this.act('coopentra', c); }, (why) => this.coopHome(why));
+  }
+  private async copy(t: string) {
+    try { await navigator.clipboard.writeText(t); this.flash('Link copiato'); } catch { this.flash('Tieni premuto sul link per copiarlo'); }
+  }
+  private flash(t: string) {
+    const b = $('[data-act="coopcopia"]', this.screen);
+    if (b) { b.textContent = t; setTimeout(() => { b.textContent = 'Copia il link'; }, 1800); }
+  }
+  /** Lo stato del collegamento è cambiato: si aggiorna la pagina di attesa, se è aperta. */
+  coopState() {
+    const c = this.g.coop;
+    if (!c || !this.screen.querySelector('.coop')) return;
+    if (this.g.mode === 'play' && c.net.state === 'collegato') this.close();
+    else this.lobby();
+  }
+  coopEnd(why: string) {
+    if (/[?&]coop=/.test(location.search)) history.replaceState(null, '', location.pathname);
+    if (this.g.mode === 'menu') { if (why) this.coopHome(why); return; }
+    if (this.overlay === 'coop') this.close();
+    if (why) this.toast(why, 5);
+  }
+  /** Nessuna frase a schermo: c'è spazio per una battuta. */
+  get quiet() { return this.sayT <= 0; }
+  get goalText(): [string, string] { return [this.cache.get('goal') ?? '', this.cache.get('goalsub') ?? '']; }
+
   // ---------- menu ----------
   menu() {
+    // tornare al menu significa rinunciare alla partita in attesa
+    if (this.g.coop) this.g.endCoop('');
     this.overlay = '';
     this.menuPage = () => this.menu();
     this.hud(false);
     const next = [0, 1, 2, 3, 4].find((n) => !save.d.done.includes(n));
-    const started = save.d.done.length > 0;
+    const started = save.d.done.length > 0, res = save.d.resume;
     this.set(`
       <div class="home">
-        <h1>LEONESE<b>2027</b></h1>
+        <h1>Leonese <b>War</b></h1>
         <nav>
-          ${started && next !== undefined ? `<button data-act="missione" data-v="${next}">Continua <small>Missione ${next + 1}: ${MISSIONS[next].title}</small></button>` : ''}
+          ${res ? `<button data-act="continua">Continua <small>${MISSIONS[res.n].title}, dal checkpoint</small></button>` : started && next !== undefined ? `<button data-act="missione" data-v="${next}">Continua <small>Missione ${next + 1}: ${MISSIONS[next].title}</small></button>` : ''}
           <button data-act="nuova?">Nuova Campagna</button>
           <button data-act="missioni">Selezione Missione</button>
           <button data-act="aperto">Mondo Aperto ${save.d.open ? '<small>Leonese è tua</small>' : ''}</button>
+          <button data-act="coop">Gioca in due <small>co-op online</small></button>
           <button data-act="mappa">Mappa Mondo <small>${progress().done} / 195 paesi</small></button>
           <button data-act="armeria">Armeria <small>${euro(save.d.money)}</small></button>
           <button data-act="guida">Guida Comandi</button>
         </nav>
-        ${this.opts()}
+        ${this.settings()}
       </div>`, 'menu');
   }
   private confirmNew() {
-    this.set(`<div class="dialog"><h2>Ricominciare da zero?</h2><p>La nuova campagna cancella soldi, armi, missioni completate e paesi conquistati.</p>
+    this.set(`<div class="dialog"><h2>Ricominciare da zero?</h2><p>La nuova campagna cancella soldi, armi, acquisti, scoperte, missioni completate e paesi conquistati.</p>
       <div class="row"><button class="go" data-act="nuova">Ricomincia</button><button data-act="menu">Annulla</button></div></div>`, 'modal');
   }
   private missions() {
     this.menuPage = () => this.missions();
     this.set(`<div class="page"><header><h2>Selezione Missione</h2><button data-act="menu">Indietro</button></header>
       <ol class="mis">${MISSIONS.map((m, i) => `<li><button data-act="missione" data-v="${i}"><i>${i + 1}</i><span><b>${m.title}</b>${m.short}</span><em>${save.d.done.includes(i) ? 'Completata' : euro(m.reward)}</em></button></li>`).join('')}
-      <li><button data-act="aperto"><i>∞</i><span><b>Mondo Aperto</b>Ruba auto, corri, scorta, consegna: tante attività per guadagnare in giro per Leonese.</span><em>${save.d.open ? 'Sbloccato' : 'Accesso di prova'}</em></button></li></ol></div>`, 'menu');
+      <li><button data-act="aperto"><i>∞</i><span><b>Mondo Aperto</b>Esplora la città, entra nei negozi, sali sui tetti, pesca al molo: corse e affari della gang quando vuoi tu.</span><em>${save.d.open ? 'Sbloccato' : 'Accesso di prova'}</em></button></li></ol></div>`, 'menu');
   }
   private guide() {
     this.set(`<div class="page"><header><h2>Guida Comandi</h2><button data-act="menu">Indietro</button></header>
       <div class="cols"><section><h3>A piedi</h3>${keysHtml(this.g.input.touch ? KEYS_T : KEYS)}</section><section><h3>In auto</h3>${keysHtml(this.g.input.touch ? KEYS_CT : KEYS_C)}<h3>In elicottero</h3>${keysHtml(this.g.input.touch ? KEYS_HT : KEYS_H)}
-      <h3>Consigli</h3><p>La salute si ricarica se resti al riparo per qualche secondo. I colpi alla testa fanno più danni. I soldati vicini salgono in auto con te e sparano dai finestrini. Mara compra le auto rubate: più sono intere, più paga.</p></section></div></div>`, 'menu');
+      <h3>Consigli</h3><p>La salute si ricarica se resti al riparo per qualche secondo. I colpi alla testa fanno più danni. I ragazzi della Nova Leone vicini a te salgono in auto e sparano dai finestrini. Mara compra le auto rubate: più sono intere, più paga. Le cadute da oltre tre metri fanno male: usa le scale gialle per scendere dai tetti.</p><h3>Da scoprire</h3><p>Venti leoni d'oro, dodici segreti (?) e cinque punti panoramici (▲). I negozi ($) si aprono dalla porta illuminata. Tutto si trova sulla mappa del telefono.</p><h3>Gioca in due</h3><p>Dal menu, «Gioca in due»: uno crea la partita, l'altro inquadra il QR o scrive il codice. In città potete salire sulla stessa auto. Le attività le avvia chi ha creato la partita. Se uno cade, si rialza vicino all'altro.</p></section></div></div>`, 'menu');
   }
 
   // ---------- sovrapposizioni ----------
@@ -235,7 +431,10 @@ export class UI {
   }
   private close() {
     if (this.busy) return;
+    // dall'armeria aperta al banco si torna al negozio
+    if (this.overlay === 'armeria' && this.shopOn && this.g.inside) { this.shop(this.shopOn); return; }
     this.overlay = '';
+    this.shopOn = null;
     if (this.g.mode === 'play') { this.set('', ''); this.g.setPaused(false); }
     else if (this.g.mode === 'end') this.victory();
     else this.menuPage();
@@ -245,44 +444,86 @@ export class UI {
     this.open('pausa');
     const s = this.g.session;
     const t = s?.type === 'mission' ? MISSIONS[s.n].title : s?.type === 'conquest' ? s.c.name : 'Leonese, mondo aperto';
-    const city = this.g.map.kind === 'citta' && s?.type !== 'conquest';
-    this.set(`<div class="dialog wide"><h2>Pausa</h2><p>${t}${s?.type === 'mission' ? `: ${$('#goal').textContent}` : ''}</p>
-      <div class="row"><button class="go" data-act="riprendi">Riprendi</button>${s?.type === 'open' ? '' : '<button data-act="riprova">Riparti dal checkpoint</button>'}${this.g.busy ? '<button data-act="abbandona">Abbandona attività</button>' : ''}<button data-act="armeria">Armeria</button><button data-act="mappa">Mappa Mondo</button><button data-act="esci">Menu principale</button></div>
+    const city = this.g.map.kind !== 'piscina' && s?.type !== 'conquest';
+    const co = this.g.coop;
+    this.set(`<div class="dialog wide"><h2>${co?.active ? 'Menu' : 'Pausa'}</h2><p>${co?.active ? 'In due la città non si ferma: mettiti al riparo. ' : ''}${t}${s?.type === 'mission' ? `: ${$('#goal').textContent}` : ''}</p>
+      <div class="row"><button class="go" data-act="riprendi">Riprendi</button>${s?.type === 'open' ? '' : '<button data-act="riprova">Riparti dal checkpoint</button>'}${this.g.busy ? '<button data-act="abbandona">Abbandona attività</button>' : ''}${s?.type === 'open' ? (co ? '<button data-act="cooplobby">Co-op</button>' : '<button data-act="coopcrea">Invita un amico</button>') : ''}<button data-act="tel" data-v="home">Telefono</button><button data-act="armeria">Armeria</button><button data-act="mappa">Mappa Mondo</button><button data-act="esci">Menu principale</button></div>
+      ${this.diff()}
       ${city ? '<canvas id="city" width="720" height="720"></canvas><ul id="legend"></ul>' : ''}
       ${this.opts()}${keysHtml(this.g.input.touch ? (this.g.player.vehicle ? KEYS_HT : this.g.player.car ? KEYS_CT : KEYS_T) : this.g.player.vehicle ? KEYS_H : this.g.player.car ? KEYS_C : KEYS)}</div>`, 'modal');
     if (city) this.cityMap();
   }
   /** Mappa di Leonese con luoghi, obiettivo e percorso. */
   private cityMap() {
-    const g = this.g, x = $<HTMLCanvasElement>('#city').getContext('2d')!, S = 720, k = S / 260, m = g.map.mini;
+    const g = this.g, x = $<HTMLCanvasElement>('#city').getContext('2d')!, S = 720, k = S / 260, m = g.cityMini, me = g.outside, to = g.objective ?? g.waypoint;
     const at = (p: { x: number; z: number }): [number, number] => [S / 2 + p.x * k, S / 2 + p.z * k];
     x.drawImage(m, 0, 0, S, S);
-    if (g.objective) {
+    if (to) {
       x.strokeStyle = '#ffc93c';
       x.lineWidth = 7;
       x.lineJoin = 'round';
       x.beginPath();
-      for (const p of route(g.player.pos, g.objective)) x.lineTo(...at(p));
+      for (const p of route(me, to)) x.lineTo(...at(p));
       x.stroke();
     }
     const dot = (p: { x: number; z: number }, c: string, l: string, r = 17) => {
       const [a, b] = at(p);
       x.beginPath(); x.arc(a, b, r, 0, 7); x.fillStyle = c; x.fill(); x.lineWidth = 3; x.strokeStyle = '#000'; x.stroke();
-      x.fillStyle = '#0d0e0f'; x.font = '800 21px Arial'; x.textAlign = 'center'; x.fillText(l, a, b + 7.5);
+      x.fillStyle = '#0d0e0f'; x.font = `800 ${Math.round(r * 1.25)}px Arial`; x.textAlign = 'center'; x.fillText(l, a, b + r * 0.45);
     };
+    const e = g.explore, left = e?.left() ?? [];
+    for (const f of left) if (e!.known(f)) dot(f.pos, FIND[f.kind].color, FIND[f.kind].icon, 13);
+    if (e) for (const d of g.cityDoors) dot(d.p, SHOP_SITES.find((q) => q.id === d.id)!.fg, '$', 14);
     for (const p of g.places) dot(p.pos, p.color, p.icon);
     if (g.heli?.m.root.visible) dot(g.heli.pos, '#7ddc8a', 'H');
+    if (g.waypoint) dot(g.waypoint, '#ffffff', '×');
     if (g.objective) dot(g.objective, '#ffc93c', '!');
-    const [a, b] = at(g.player.pos);
+    const bd = g.coop?.active ? g.coop.buddy : null;
+    if (bd) dot(bd.pos, '#58d8ff', '2');
+    const [a, b] = at(me);
     x.save(); x.translate(a, b); x.rotate(Math.PI - g.player.yaw);
     x.beginPath(); x.moveTo(0, -19); x.lineTo(13, 14); x.lineTo(0, 7); x.lineTo(-13, 14); x.closePath();
     x.fillStyle = '#fff'; x.fill(); x.lineWidth = 3; x.strokeStyle = '#000'; x.stroke(); x.restore();
-    $('#legend').innerHTML = [...g.places.map((p) => `<li><i style="background:${p.color}">${p.icon}</i>${p.name}</li>`), g.objective ? '<li><i style="background:#ffc93c">!</i>Obiettivo</li>' : ''].join('');
+    const li = (c: string, i: string, t: string) => `<li><i style="background:${c}">${i}</i>${t}</li>`;
+    const finds = e ? (Object.keys(FIND) as FindKind[]).map((q) => { const n = TOTAL[q] - count(q); return n ? li(FIND[q].color, FIND[q].icon, `${FIND[q].all}: ne ${n === 1 ? 'manca 1' : `mancano ${n}`}`) : ''; }).join('') : '';
+    $('#legend').innerHTML = (bd ? li('#58d8ff', '2', esc(g.coop!.friend)) : '') + (g.objective ? li('#ffc93c', '!', 'Obiettivo') : '') + (g.waypoint ? li('#fff', '×', 'La tua destinazione') : '') + finds + (e ? li('#c6ff7a', '$', 'Negozi') : '') + g.places.map((p) => li(p.color, p.icon, p.name)).join('');
+  }
+
+  // ---------- telefono e negozi ----------
+  phone(app: App = 'home', arg = '') {
+    if (this.g.mode !== 'play' || this.g.scene || this.g.pano) return;
+    const top = this.overlay === 'telefono' && app === 'zaino' ? ($('.pbody', this.screen)?.scrollTop ?? 0) : 0;
+    this.open('telefono');
+    const { title, body } = phonePage(this.g, app, arg), back = app === 'registro' || app === 'chiamata' ? 'contatti' : 'home';
+    this.set(`<div class="phone"><div class="pbar0"><span>Nova 5G</span><i></i><span>${euro(save.d.money)}</span></div>
+      ${title ? `<header><button data-act="tel" data-v="${back}" aria-label="Indietro">‹</button><h2>${title}</h2></header>` : ''}
+      <div class="pbody ${app}">${body}</div><button class="phome" data-act="chiudi">Chiudi</button></div>`, 'modal tel');
+    $('.pbody', this.screen).scrollTop = top;
+    if ($('#city')) this.cityMap();
+    this.badge();
+  }
+  shop(s: Shop, note = '') {
+    const g = this.g, top = this.overlay === 'negozio' ? ($('.goods', this.screen)?.scrollTop ?? 0) : 0;
+    this.open('negozio');
+    this.shopOn = s;
+    this.set(`<div class="dialog shop"><header><div><h2>${s.name}</h2><p>${s.keeper}: «${note || s.hello}»</p></div><div class="cash">${euro(save.d.money)}</div></header>
+      <div class="goods">${s.items.map((i) => {
+        const st = i.state?.(g) ?? '', use = st === 'use';
+        return `<article class="${st && !use ? 'own' : ''}"><div><h3>${i.name}</h3><p>${i.desc}</p></div>${use ? `<button data-act="${i.use![1]}" data-v="${i.id}">${i.use![0]}</button>` : st ? `<em>${st}</em>` : `<button class="go" data-act="articolo" data-v="${i.id}" ${save.d.money < i.cost ? 'disabled' : ''}>${euro(i.cost)}</button>`}</article>`;
+      }).join('')}</div>
+      <div class="row">${s.extra ? `<button data-act="${s.extra[1]}">${s.extra[0]}</button>` : ''}<button data-act="chiudi">Ho finito, grazie</button></div></div>`, 'modal');
+    $('.goods', this.screen).scrollTop = top;
+  }
+  private buyItem(id: string) {
+    const s = this.shopOn!, i = s.items.find((q) => q.id === id);
+    if (!i || i.state?.(this.g) || !save.pay(i.cost)) { sfx.deny(); return; }
+    sfx.cash();
+    this.shop(s, i.buy(this.g));
   }
   defeat(why = '') {
     this.overlay = 'fine';
     const s = this.g.session!;
-    this.set(`<div class="dialog end bad"><h2>${why ? 'Missione fallita' : 'Abbattuto'}</h2><p>${why ? why + '. Riparti dall\'ultimo checkpoint.' : s.type === 'open' ? 'La banda ti ha riportato in piazza.' : 'Leonardo si rialza sempre. Riparti dall\'ultimo checkpoint.'}</p>
+    this.set(`<div class="dialog end bad"><h2>${why ? 'Missione fallita' : 'Abbattuto'}</h2><p>${why ? why + '. Riparti dall\'ultimo checkpoint.' : s.type === 'open' ? 'Ti hanno fatto il culo. La banda ti ha riportato in piazza.' : 'Che botta, cazzo. Ma Leonardo si rialza sempre: riparti dall\'ultimo checkpoint.'}</p>
       <p class="sum">Guadagno conservato: <b>${euro(this.g.earned)}</b></p>
       <div class="row"><button class="go" data-act="riprova">Riprova</button>${this.g.checkpoint ? '<button data-act="daccapo">Dall\'inizio</button>' : ''}<button data-act="armeria">Armeria</button><button data-act="esci">Menu principale</button></div></div>`, 'modal');
   }
@@ -331,7 +572,7 @@ export class UI {
   // ---------- mappa mondo ----------
   private canConquer() {
     const s = this.g.session;
-    return this.g.mode !== 'play' || s?.type === 'open';
+    return !this.g.coop && (this.g.mode !== 'play' || s?.type === 'open');
   }
   world() {
     this.open('mappa');
@@ -377,7 +618,7 @@ export class UI {
       ${own ? '<p class="ok">Territorio conquistato</p>' : can ? `
         <button class="go" data-act="assalto">Guida l'assalto in 3D · ${euro(c.reward)}</button>
         <button data-act="invia" ${save.d.money < cost ? 'disabled' : ''}>Manda la banda · probabilità ${Math.round(p * 100)}%</button>
-        <small>Mandare la banda costa ${euro(cost)} e rende metà ricompensa. Armi potenziate e inventate aumentano la forza.</small>` : '<p class="ok">Finisci o abbandona la missione in corso per lanciare una conquista.</p>'}`;
+        <small>Mandare la banda costa ${euro(cost)} e rende metà ricompensa. Armi potenziate e inventate aumentano la forza.</small>` : this.g.coop ? '<p class="ok">In co-op le conquiste aspettano: chiudi prima la partita in due.</p>' : '<p class="ok">Finisci o abbandona la missione in corso per lanciare una conquista.</p>'}`;
   }
   private auto() {
     const c = this.wm?.selected;
@@ -444,17 +685,51 @@ export class UI {
   hud(on: boolean) {
     this.hudEl.hidden = !on;
     this.moneyShown = save.d.money;
+    this.badge();
   }
   resetHud() {
     this.boss(null);
     this.cache.clear();
     for (const i of ['say', 'toast', 'banner', 'title', 'feed']) { const e = $('#' + i); e.innerHTML = ''; if (i !== 'feed') e.className = ''; }
     this.goal('', '');
+    this.ringing('');
+    this.cls('notice', '');
   }
   private put(id: string, v: string) {
     if (this.cache.get(id) === v) return;
     this.cache.set(id, v);
-    $('#' + id).textContent = v;
+    this.el(id).textContent = v;
+  }
+  private html(id: string, v: string) {
+    if (this.cache.get(id) === v) return;
+    this.cache.set(id, v);
+    this.el(id).innerHTML = v;
+  }
+  private cls(id: string, v: string) {
+    const e = this.el(id);
+    if (e.className !== v) e.className = v;
+  }
+  fade(on: boolean) { this.el('fade').className = on ? 'on' : ''; }
+  pano(name: string) {
+    this.el('pano').hidden = !name;
+    $('#pano b').textContent = name;
+    this.hudEl.classList.toggle('away', !!name);
+  }
+  /** Telefono che squilla. */
+  ringing(name: string) {
+    this.html('ring', name ? `<b>${name}</b><span>ti sta chiamando…</span>` : '');
+    this.cls('ring', name ? 'on' : '');
+  }
+  notice(who: string, text: string) {
+    this.html('notice', `<b>${who}</b><span>${text}</span>`);
+    this.cls('notice', 'on');
+    this.noticeT = 6;
+    this.badge();
+  }
+  private badge() {
+    const n = unread(), e = this.el('badge');
+    e.hidden = !n;
+    e.textContent = String(n);
   }
   goal(t: string, sub: string) {
     this.put('goal', t);
@@ -507,7 +782,7 @@ export class UI {
     if (!kill) sfx.hit();
   }
   shielded() {
-    this.toast('Scudo attivo: colpi inutili!', 1.2);
+    this.toast('Scudo attivo: stai sprecando colpi, cazzo!', 1.2);
   }
   hurtFrom(a: number) {
     const d = document.createElement('i');
@@ -522,11 +797,12 @@ export class UI {
     const typing = document.activeElement instanceof HTMLInputElement;
     if (g.mode !== 'intro' && !g.scene && !this.busy && $('#load').hidden) {
       if (i.hit('Escape')) {
-        if (this.overlay === 'armeria' || this.overlay === 'mappa' || this.overlay === 'pausa') this.close();
-        else if (g.mode === 'play' && !this.overlay) this.pause();
+        if (this.overlay && this.overlay !== 'fine') this.close();
+        else if (g.mode === 'play' && !this.overlay && !g.pano) this.pause();
         else if (g.mode === 'menu') this.menu();
       }
-      if (!typing && i.hit('KeyB')) this.overlay === 'armeria' ? this.close() : this.armory();
+      if (!typing && i.hit('KeyT') && g.mode === 'play') this.overlay === 'telefono' ? this.close() : !this.overlay && this.phone();
+      else if (!typing && i.hit('KeyB') && this.overlay !== 'negozio') this.overlay === 'armeria' ? this.close() : this.armory();
       else if (!typing && i.hit('KeyM')) this.overlay === 'mappa' ? this.close() : this.world();
     }
     this.pad.update();
@@ -541,32 +817,45 @@ export class UI {
       this.put('wname', W[pl.weapon].name);
       this.put('ammo', pl.reloadT > 0 ? 'Ricarica…' : `${pl.mag} / ${save.mag(pl.weapon)}`);
     }
-    const he = $('#heli');
-    he.hidden = !v && !c;
-    if (c) he.innerHTML = `<span>${c.name}</span><span><b>${Math.round(Math.abs(c.speed) * 3.6 * 1.25)} km/h</b></span><span>Carrozzeria <b>${Math.round((c.hp / c.maxHp) * 100)}%</b></span>`;
-    const near = !v && !c && g.mode === 'play' ? (pl.canBoard ? 'Sali sull\'elicottero' : pl.nearCar ? (pl.nearCar.driver === 'ia' ? 'Ruba l\'auto' : 'Sali in auto') : '') : '';
-    $('#use').hidden = !near;
-    if (near) $('#use').innerHTML = `<kbd>${pl.canBoard ? 'G' : 'E'}</kbd> ${near}`;
+    const he = this.el('heli');
+    if (he.hidden !== (!v && !c)) he.hidden = !v && !c;
+    if (c) this.html('heli', `<span>${c.name}</span><span><b>${Math.round(Math.abs(c.speed) * 3.6 * 1.25)} km/h</b></span><span>Carrozzeria <b>${Math.round((c.hp / c.maxHp) * 100)}%</b></span>`);
+    this.mate();
+    const near = !v && !c && g.mode === 'play' ? (pl.use?.label ?? '') : '';
+    this.el('use').hidden = !near;
+    if (near) this.html('use', `<kbd>E</kbd> ${near}`);
     this.waypoint();
-    if (v) he.innerHTML = `<span>Quota <b>${Math.max(0, Math.round(v.altitude))} m</b></span><span>Velocità <b>${Math.round(Math.hypot(v.vel.x, v.vel.z) * 3.6)} km/h</b></span><span>Integrità <b>${Math.round((v.hp / v.maxHp) * 100)}%</b></span>`;
+    if (v) this.html('heli', `<span>Quota <b>${Math.max(0, Math.round(v.altitude))} m</b></span><span>Velocità <b>${Math.round(Math.hypot(v.vel.x, v.vel.z) * 3.6)} km/h</b></span><span>Integrità <b>${Math.round((v.hp / v.maxHp) * 100)}%</b></span>`);
     if (this.bossA) $('#boss em').style.width = `${(this.bossA.hp / this.bossA.maxHp) * 100}%`;
     $('#boss').classList.toggle('shield', !!this.bossA?.invulnerable);
+    const lite = !!g.inside || g.calm;
+    this.el('radar').hidden = !!g.inside;
+    this.el('goal').parentElement!.hidden = !!g.inside;
     const gap = 7 + pl.bloom * 15 + (pl.aiming ? -3 : 0);
-    const cr = $('#cross');
+    const cr = this.el('cross');
     cr.style.setProperty('--g', `${v ? 12 : gap}px`);
-    cr.style.opacity = g.mode === 'play' ? '1' : '0';
-    if ((this.hm -= dt) <= 0) $('#hit').className = '';
-    if ((this.sayT -= dt) <= 0) $('#say').className = '';
-    if ((this.toastT -= dt) <= 0) $('#toast').className = '';
-    if ((this.bannerT -= dt) <= 0) $('#banner').className = '';
-    if ((this.titleT -= dt) <= 0) $('#title').className = '';
-    $('#relock').hidden = i.locked || i.touch || g.paused || !!g.scene || g.mode !== 'play';
-    this.drawRadar();
+    cr.style.opacity = g.mode === 'play' && !lite ? '1' : '0';
+    if ((this.hm -= dt) <= 0) this.cls('hit', '');
+    if ((this.sayT -= dt) <= 0) this.cls('say', '');
+    if ((this.toastT -= dt) <= 0) this.cls('toast', '');
+    if ((this.bannerT -= dt) <= 0) this.cls('banner', '');
+    if ((this.titleT -= dt) <= 0) this.cls('title', '');
+    if ((this.noticeT -= dt) <= 0) this.cls('notice', '');
+    this.el('relock').hidden = i.locked || i.touch || g.paused || !!g.scene || g.mode !== 'play';
+    // sul telefono il radar si ridisegna a fotogrammi alterni
+    if (!g.inside && !(i.touch && this.tick++ % 2)) this.drawRadar();
+  }
+  /** Riquadro dell'amico: salute, distanza, e perché è fermo. */
+  private mate() {
+    const e = this.el('mate'), c = this.g.coop, i = c?.info, on = !!c && this.g.session?.type === 'open';
+    if (e.hidden === on) e.hidden = !on;
+    if (!on) return;
+    this.html('mate', i ? `<b>${esc(i.name)}</b><i><em style="width:${Math.round(i.frac * 20) * 5}%"></em></i><span>${i.note ? esc(i.note) : `${i.d} m`}</span>` : `<b>${c.net.code}</b><span>aspetto il tuo socio</span>`);
   }
   /** Rombo sull'obiettivo, agganciato ai bordi quando è fuori campo. */
   private waypoint() {
-    const g = this.g, e = $('#wp'), o = g.objective;
-    e.hidden = !o || g.mode !== 'play' || g.paused;
+    const g = this.g, e = this.el('wp'), o = g.objective ?? g.waypoint;
+    e.hidden = !o || g.mode !== 'play' || g.paused || !!g.inside || !!g.pano;
     if (!o || e.hidden) return;
     const cam = g.stage.cam, p = o.clone().setY(o.y + 2.4), d = Math.hypot(o.x - g.player.pos.x, o.z - g.player.pos.z);
     p.applyMatrix4(cam.matrixWorldInverse);
@@ -580,7 +869,7 @@ export class UI {
     $('span', e).textContent = `${Math.round(d)} m`;
   }
   private drawRadar() {
-    const g = this.g, x = this.radar, m = g.map, pl = g.player, C = 210, R = 178;
+    const g = this.g, x = this.radar, m = g.map, pl = g.player, C = 210, R = 178, to = g.objective ?? g.waypoint;
     const k = (pl.vehicle ? 1.5 : pl.car ? 2.1 : 3.1) * (m.kind === 'piscina' ? 1.2 : 1);
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.clearRect(0, 0, 420, 420);
@@ -597,8 +886,8 @@ export class UI {
     const s = m.mini.width / m.miniScale;
     x.drawImage(m.mini, -s / 2, -s / 2, s, s);
     // percorso stradale fino all'obiettivo
-    if (g.objective && m.kind === 'citta' && !pl.vehicle && Math.hypot(g.objective.x - pl.pos.x, g.objective.z - pl.pos.z) > 22) {
-      if (g.time > this.wayT || g.time < this.wayT - 2) { this.wayT = g.time + 0.4; this.way = route(pl.pos, g.objective); }
+    if (to && m.kind === 'citta' && !pl.vehicle && Math.hypot(to.x - pl.pos.x, to.z - pl.pos.z) > 22) {
+      if (g.time > this.wayT || g.time < this.wayT - 2) { this.wayT = g.time + 0.4; this.way = route(pl.pos, to); }
       x.strokeStyle = '#ffc93c';
       x.lineWidth = 9 / k;
       x.lineJoin = x.lineCap = 'round';
@@ -616,7 +905,9 @@ export class UI {
       return [C + px, C + py, out];
     };
     const dot = (p: [number, number, boolean], r: number, c: string) => { x.beginPath(); x.arc(p[0], p[1], r, 0, 7); x.fillStyle = c; x.fill(); x.lineWidth = 3; x.strokeStyle = 'rgba(0,0,0,.75)'; x.stroke(); };
+    const bd = g.coop?.active ? g.coop.buddy : null;
     for (const e of g.actors) {
+      if (e === bd) continue;
       if (e instanceof Car) {
         if (e.dead || (!e.marked && e.team !== 'e') || e === pl.car) continue;
         dot(put(e.pos.x, e.pos.z, true), 10, e.team === 'e' ? '#e0402c' : '#58c4e8');
@@ -625,10 +916,25 @@ export class UI {
       if (e.dead || !e.blip || e.hidden) continue;
       const p = put(e.pos.x, e.pos.z, e.boss || e instanceof Struct);
       if (p[2] && !e.boss && !(e instanceof Struct)) continue;
-      dot(p, e.boss ? 12 : e instanceof Struct ? 10 : 7, e.team === 'a' ? '#58a7e8' : e instanceof Soldier && !e.alert ? '#e88b3a' : '#e0402c');
+      dot(p, e.boss ? 12 : e instanceof Struct ? 10 : 7, e.team === 'a' ? '#58a7e8' : e instanceof Goon && !e.alert ? '#e88b3a' : '#e0402c');
     }
+    if (bd) dot(put(bd.pos.x, bd.pos.z, true), 12, '#58d8ff');
+    // scoperte e negozi: solo se rientrano nel radar, più piccoli delle attività
+    if (g.explore) {
+      const mini = (wx: number, wz: number, c: string, t: string) => {
+        const p = put(wx, wz, false);
+        if (p[2]) return;
+        dot(p, 12, c);
+        x.fillStyle = '#0d0e0f'; x.font = '800 17px Arial'; x.textAlign = 'center'; x.fillText(t, p[0], p[1] + 6);
+      };
+      for (const d of m.doors) mini(d.p.x, d.p.z, '#c6ff7a', '$');
+      for (const f of g.explore.finds) if (!g.explore.has(f.id) && (g.explore.known(f) || Math.hypot(f.pos.x - pl.pos.x, f.pos.z - pl.pos.z) < 16)) mini(f.pos.x, f.pos.z, FIND[f.kind].color, FIND[f.kind].icon);
+    }
+    const close = g.places.length ? g.places.reduce((q, w) => (q.pos.distanceToSquared(pl.pos) < w.pos.distanceToSquared(pl.pos) ? q : w)) : null;
     for (const q of g.places) {
       const p = put(q.pos.x, q.pos.z, true);
+      // al bordo resta solo l'attività più vicina: il radar rimane leggibile
+      if (p[2] && q !== close) continue;
       dot(p, p[2] ? 11 : 15, q.color);
       x.fillStyle = '#0d0e0f';
       x.font = `800 ${p[2] ? 15 : 20}px Arial`;
@@ -643,8 +949,8 @@ export class UI {
       x.textAlign = 'center';
       x.fillText('H', p[0], p[1] + 6);
     }
-    if (g.objective) {
-      const p = put(g.objective.x, g.objective.z, true);
+    if (to) {
+      const p = put(to.x, to.z, true);
       x.save();
       x.translate(p[0], p[1]);
       x.rotate(Math.PI / 4);

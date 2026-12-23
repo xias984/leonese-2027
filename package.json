@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "leonese-2027",
   "private": true,
   "version": "1.0.0",
@@ -10,6 +10,9 @@
   },
   "dependencies": {
     "d3-geo": "^3.1.2",
+    "jsqr": "^1.4.0",
+    "peerjs": "^1.5.5",
+    "qrcode-generator": "^2.0.4",
     "three": "^0.188.0",
     "topojson-client": "^3.1.0",
     "world-atlas": "^2.0.2"

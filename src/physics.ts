@@ -2,6 +2,8 @@ export interface Box {
   x0: number; x1: number; y0: number; y1: number; z0: number; z1: number;
   /** Auto parcheggiata: per gli altri veicoli conta l'urto dinamico, non questo ingombro. */
   car?: boolean;
+  /** Arredo che può cedere: indice nell'elenco degli oggetti della città. */
+  prop?: number;
 }
 
 /** Collisioni con parallelepipedi allineati agli assi + griglia di navigazione. */
@@ -17,15 +19,15 @@ export class Colliders {
     const i = this.boxes.indexOf(b);
     if (i >= 0) this.boxes.splice(i, 1);
   }
-  /** Spinge fuori un cilindro (r,h) con base in p. Ritorna true se ha toccato. */
-  resolve(p: { x: number; y: number; z: number }, r: number, h: number, step = 0.4, noCars = false) {
+  /** Spinge fuori un cilindro (r,h) con base in p. Ritorna true se ha toccato. `pass`: ingombri che cedono all'urto. */
+  resolve(p: { x: number; y: number; z: number }, r: number, h: number, step = 0.4, noCars = false, pass?: (b: Box) => boolean) {
     let hit = false;
     for (const b of this.boxes) {
       if (p.x + r <= b.x0 || p.x - r >= b.x1 || p.z + r <= b.z0 || p.z - r >= b.z1 || (noCars && b.car)) continue;
       if (p.y + step >= b.y1 || p.y + h <= b.y0) continue;
       const cx = Math.max(b.x0, Math.min(b.x1, p.x)), cz = Math.max(b.z0, Math.min(b.z1, p.z));
       const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
-      if (d2 >= r * r) continue;
+      if (d2 >= r * r || pass?.(b)) continue;
       hit = true;
       if (d2 > 1e-8) {
         const d = Math.sqrt(d2), k = (r - d) / d;
@@ -70,7 +72,7 @@ export class Colliders {
   }
 }
 
-/** Campo di flusso (BFS) verso un bersaglio: una sola ricerca serve a tutti i soldati. */
+/** Campo di flusso (BFS) verso un bersaglio: una sola ricerca serve a tutti gli scagnozzi. */
 export class Nav {
   static CELL = 2;
   n: number;

@@ -1,12 +1,16 @@
-﻿import * as THREE from 'three';
+import * as THREE from 'three';
 import type { Game } from './game';
-import { Human, OUTFITS, type Outfit } from './human';
+import { Human, OUTFITS, type Motion, type Outfit } from './human';
 import { heliModel, structModel, type HeliModel, type StructKind } from './models';
 import { clamp, damp, dampAng, dist2D, pick, rand, v3, type V3 } from './util';
 import { sfx } from './audio';
+import { rules } from './rules';
+import { barkGoon } from './barks';
 
 /** Alleati, nemici, neutrali (passanti e auto qualsiasi). */
 export type Team = 'a' | 'e' | 'n';
+/** Ultimo stato ricevuto dall'altro telefono; `t` sono i secondi trascorsi da allora. */
+export interface Remote { x: number; y: number; z: number; yaw: number; vx: number; vz: number; t: number }
 const _a = v3(), _b = v3();
 
 export function rayCyl(o: V3, d: V3, a: Actor, fat: number): number | null {
@@ -54,13 +58,18 @@ export abstract class Actor {
   /** A bordo di un'auto: non si vede e non si colpisce. */
   hidden = false;
   bumpT = 0;
+  /** Identificativo condiviso in co-op; 0 fuori dal co-op. */
+  nid = 0;
+  net: Remote | null = null;
+  private lag = 0;
+  private beat = 0;
   constructor(public g: Game, public team: Team) {}
   abstract update(dt: number): void;
   center(o: V3) {
     return o.set(this.pos.x, this.pos.y + this.h * (this.crouched ? 0.42 : 0.68), this.pos.z);
   }
   hurt(d: number, _from?: V3, byPlayer = false) {
-    if (this.dead) return;
+    if (this.dead || this.g.coop?.relay(this, d, byPlayer)) return;
     if (this.invulnerable) { if (byPlayer) this.g.ui.shielded(); return; }
     this.hp -= d;
     if (byPlayer) this.g.ui.hitMark(this.hp <= 0);
@@ -71,26 +80,56 @@ export abstract class Actor {
       this.g.killed(this, byPlayer);
     }
   }
+  /** Cade perché lo ha deciso chi ospita la partita: niente ricompense, solo l'animazione. */
+  fall() {
+    if (this.dead) return;
+    this.hp = 0;
+    this.dead = true;
+    this.onDeath();
+  }
+  /** Insegue lo stato ricevuto: si prosegue per un attimo lungo la velocità, poi ci si ferma. */
+  protected follow(dt: number, k = 10) {
+    const n = this.net, p = this.pos;
+    if (!n) { this.vel.set(0, 0, 0); return; }
+    n.t += dt;
+    const e = Math.min(n.t, 0.24), live = n.t < 0.6, x = n.x + n.vx * e, z = n.z + n.vz * e;
+    if (Math.abs(x - p.x) + Math.abs(z - p.z) > 9) { p.x = x; p.z = z; }
+    p.x = damp(p.x, x, k, dt);
+    p.z = damp(p.z, z, k, dt);
+    p.y = damp(p.y, n.y || this.g.map.ground(p.x, p.z), 12, dt);
+    this.vel.set(live ? n.vx : 0, 0, live ? n.vz : 0);
+  }
+  /** Vero se a decidere cosa fa è l'altro telefono. */
+  get puppet() { return this.nid > 0 && !!this.g.coop?.guest && this.g.coop.on; }
   knock(_dir: V3, _f: number) {}
   /** Distanza a cui un raggio lo colpisce, o null. */
   ray(o: V3, d: V3, fat: number): number | null {
     return rayCyl(o, d, this, fat);
   }
   protected onDeath() {}
+  /** Anima la figura: da lontano a fotogrammi alterni e senza ombra, così la folla non pesa. */
+  protected anim(hu: Human, dt: number, f: number, s: number, o: Motion = {}) {
+    const d = dist2D(this.pos, this.g.stage.cam.position);
+    hu.shadow(d < 36);
+    this.lag += dt;
+    if (d > 42 && ++this.beat % (d > 70 ? 4 : 2)) return;
+    hu.update(this.lag, f, s, o);
+    this.lag = 0;
+  }
 }
 
-export type SoldierKind = 'fante' | 'corridore' | 'pesante' | 'comandante' | 'barone' | 'alleato';
+export type GoonKind = 'scagnozzo' | 'rapido' | 'gorilla' | 'ferro' | 'barone' | 'socio';
 interface Stats { hp: number; speed: number; dmg: number; rate: number; burst: number; pause: number; range: number; pref: number; acc: number; gun: 'fucile' | 'pistola' | 'pompa' | 'rpg'; bounty: number; name: string }
-const S: Record<SoldierKind, Stats> = {
-  fante: { hp: 62, speed: 4, dmg: 5, rate: 6.5, burst: 4, pause: 1.5, range: 55, pref: 22, acc: 0.42, gun: 'fucile', bounty: 100, name: 'Fante nemico' },
-  corridore: { hp: 44, speed: 6.1, dmg: 4, rate: 7, burst: 5, pause: 1.1, range: 26, pref: 8, acc: 0.42, gun: 'pistola', bounty: 120, name: 'Incursore' },
-  pesante: { hp: 270, speed: 2.7, dmg: 5, rate: 10, burst: 14, pause: 1.9, range: 45, pref: 15, acc: 0.34, gun: 'fucile', bounty: 350, name: 'Corazzato' },
-  comandante: { hp: 1900, speed: 3.9, dmg: 6, rate: 9, burst: 9, pause: 1.3, range: 60, pref: 16, acc: 0.42, gun: 'fucile', bounty: 5000, name: 'Comandante Ferro' },
+const S: Record<GoonKind, Stats> = {
+  scagnozzo: { hp: 62, speed: 4, dmg: 5, rate: 6.5, burst: 4, pause: 1.5, range: 55, pref: 22, acc: 0.42, gun: 'fucile', bounty: 100, name: 'Scagnozzo Zero9' },
+  rapido: { hp: 44, speed: 6.1, dmg: 4, rate: 7, burst: 5, pause: 1.1, range: 26, pref: 8, acc: 0.42, gun: 'pistola', bounty: 120, name: 'Teppista Zero9' },
+  gorilla: { hp: 270, speed: 2.7, dmg: 5, rate: 10, burst: 14, pause: 1.9, range: 45, pref: 15, acc: 0.34, gun: 'fucile', bounty: 350, name: 'Gorilla Zero9' },
+  ferro: { hp: 1900, speed: 3.9, dmg: 6, rate: 9, burst: 9, pause: 1.3, range: 60, pref: 16, acc: 0.42, gun: 'fucile', bounty: 5000, name: 'Ferro' },
   barone: { hp: 2100, speed: 3.4, dmg: 24, rate: 1.6, burst: 2, pause: 2.2, range: 70, pref: 18, acc: 1, gun: 'rpg', bounty: 4000, name: 'Il Barone' },
-  alleato: { hp: 170, speed: 5.6, dmg: 8, rate: 7, burst: 4, pause: 1.3, range: 60, pref: 20, acc: 0.42, gun: 'fucile', bounty: 0, name: 'Soldato di Leonese' },
+  socio: { hp: 170, speed: 5.6, dmg: 8, rate: 7, burst: 4, pause: 1.3, range: 60, pref: 20, acc: 0.42, gun: 'fucile', bounty: 0, name: 'Nova Leone' },
 };
 
-export class Soldier extends Actor {
+export class Goon extends Actor {
   hu: Human;
   yaw = rand(6.28);
   alert: boolean;
@@ -120,18 +159,18 @@ export class Soldier extends Actor {
   /** Resta attorno a questo punto invece di seguire Leonardo. */
   post: V3 | null = null;
 
-  constructor(g: Game, public kind: SoldierKind, x: number, z: number, alert = true) {
-    super(g, kind === 'alleato' ? 'a' : 'e');
+  constructor(g: Game, public kind: GoonKind, x: number, z: number, alert = true) {
+    super(g, kind === 'socio' ? 'a' : 'e');
     this.st = S[kind];
     this.hp = this.maxHp = this.st.hp;
     this.name = this.st.name;
     this.bounty = this.st.bounty;
     this.alert = alert;
-    const o: Outfit = kind === 'alleato' ? pick([OUTFITS.alleato, OUTFITS.alleato2]) : OUTFITS[kind];
+    const o: Outfit = kind === 'socio' ? pick([OUTFITS.socio, OUTFITS.socio2]) : OUTFITS[kind];
     this.hu = new Human(o, this.st.gun);
     this.h = 1.8 * (o.scale ?? 1);
     this.r = 0.4 * (o.bulk ?? 1);
-    this.boss = kind === 'comandante' || kind === 'barone';
+    this.boss = kind === 'ferro' || kind === 'barone';
     this.root = this.hu.root;
     this.pos.set(x, g.map.ground(x, z), z);
     this.slot = rand(6.28);
@@ -144,10 +183,10 @@ export class Soldier extends Actor {
     let seen = false;
     const list: Actor[] = this.team === 'e' ? [g.player, ...g.actors] : g.actors;
     for (const a of list) {
-      if (a.dead || a.gone || a.hidden || a.team === this.team || a.team === 'n' || a === g.player.car) continue;
+      if (a.dead || a.gone || a.hidden || a.team === this.team || a.team === 'n' || a === g.player.car || (a as { driver?: string }).driver === 'amico') continue;
       let d = dist2D(a.pos, this.pos);
       if (a === g.player) d *= 0.75;
-      if (this.team === 'a' && a instanceof Soldier && !a.alert) d += 25;
+      if (this.team === 'a' && a instanceof Goon && !a.alert) d += 25;
       if (d > this.st.range * 1.15 || (seen && d > bd)) continue;
       const s = g.map.col.los(from, a.center(_b));
       if ((s && !seen) || (s === seen && d < bd)) { best = a; bd = d; seen = s; }
@@ -156,17 +195,20 @@ export class Soldier extends Actor {
     this.see = seen && !!best;
   }
   override hurt(d: number, from?: V3, byPlayer = false) {
+    if (this.dead || this.g.coop?.relay(this, d, byPlayer)) return;
     if (!this.passive) this.wake();
     super.hurt(d, from, byPlayer);
     if (this.team === 'e' && !this.dead && !this.boss) this.cd = Math.max(this.cd, 0.18);
+    if (this.team === 'e') { if (this.dead) barkGoon(this.g, 'caduto', this, 0.18); else barkGoon(this.g, 'colpito', this, 0.12); }
   }
   wake() {
     if (this.alert) return;
     this.alert = true;
-    for (const a of this.g.actors) if (a instanceof Soldier && a.team === this.team && !a.alert && dist2D(a.pos, this.pos) < 22) a.alert = true;
+    if (this.team === 'e') barkGoon(this.g, 'allarme', this, 0.8);
+    for (const a of this.g.actors) if (a instanceof Goon && a.team === this.team && !a.alert && dist2D(a.pos, this.pos) < 22) a.alert = true;
   }
   override knock(dir: V3, f: number) {
-    this.push.addScaledVector(dir, this.boss ? f * 0.15 : this.kind === 'pesante' ? f * 0.4 : f);
+    this.push.addScaledVector(dir, this.boss ? f * 0.15 : this.kind === 'gorilla' ? f * 0.4 : f);
   }
   protected override onDeath() {
     if (this.boss) sfx.boom(5);
@@ -181,6 +223,7 @@ export class Soldier extends Actor {
       return;
     }
     this.bumpT -= dt;
+    if (this.puppet) { this.mimic(dt); return; }
     if (this.riding) {
       const c = this.riding;
       p.set(c.pos.x, c.pos.y, c.pos.z);
@@ -197,7 +240,7 @@ export class Soldier extends Actor {
       return;
     }
     if (this.passive) {
-      this.hu.update(dt, 0, 0);
+      this.anim(this.hu, dt, 0, 0);
       this.root.position.copy(p);
       this.root.rotation.y = this.yaw;
       return;
@@ -225,9 +268,9 @@ export class Soldier extends Actor {
           mx = -nz * this.strafe + nx * back;
           mz = nx * this.strafe + nz * back;
           sp *= 0.55;
-          crouch = this.strafe === 0 && this.kind === 'fante' && d > 9;
+          crouch = this.strafe === 0 && this.kind === 'scagnozzo' && d > 9;
         } else {
-          [mx, mz] = g.map.nav.dir(p.x, p.z);
+          [mx, mz] = this.way().dir(p.x, p.z);
         }
       } else if (this.tag === 'pattuglia') {
         // ronda: tratti brevi in linea retta finché non avvista qualcuno
@@ -266,9 +309,9 @@ export class Soldier extends Actor {
       const l = dist2D(p, this.post);
       mx = (this.post.x - p.x) / l; mz = (this.post.z - p.z) / l; sp *= 0.6;
     }
-    // separazione tra soldati
+    // separazione tra scagnozzi
     for (const o of g.actors) {
-      if (o === this || o.dead || !(o instanceof Soldier)) continue;
+      if (o === this || o.dead || !(o instanceof Goon)) continue;
       const dx = p.x - o.pos.x, dz = p.z - o.pos.z, q = dx * dx + dz * dz;
       if (q < 1.7 && q > 0.001) { mx += (dx / q) * 0.5; mz += (dz / q) * 0.5; }
     }
@@ -282,7 +325,7 @@ export class Soldier extends Actor {
     this.push.multiplyScalar(Math.exp(-5 * dt));
     g.map.col.resolve(p, this.r, this.h, 0.3);
     if (g.map.kind === 'piscina' && g.map.inWater(p.x, p.z)) {
-      // i soldati non entrano in piscina
+      // gli scagnozzi non entrano in piscina
       if (Math.abs(p.z) / 11 > Math.abs(p.x) / 21) p.z = Math.sign(p.z) * 11.3;
       else p.x = Math.sign(p.x) * 21.3;
     }
@@ -312,9 +355,32 @@ export class Soldier extends Actor {
     }
     if (this.boss) this.bossMoves(dt, t, d);
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
-    this.hu.update(dt, this.vel.x * s + this.vel.z * c, -this.vel.x * c + this.vel.z * s, { aiming: shoot || (this.team === 'e' && this.alert && d < 40), pitch: this.aimPitch, crouch });
+    this.anim(this.hu, dt, this.vel.x * s + this.vel.z * c, -this.vel.x * c + this.vel.z * s, { aiming: shoot || (this.team === 'e' && this.alert && d < 40), pitch: this.aimPitch, crouch, holster: this.team === 'e' ? !this.alert : !g.combat });
     this.root.position.copy(p);
     this.root.rotation.y = this.yaw;
+  }
+  /** In co-op si insegue il giocatore più vicino, chiunque sia. */
+  private way() {
+    const g = this.g, c = g.coop, b = c?.buddy;
+    return c?.active && c.nav && b && !b.away && !b.dead && dist2D(b.pos, this.pos) < dist2D(g.player.pos, this.pos) ? c.nav : g.map.nav;
+  }
+  /** Copia dei movimenti decisi da chi ospita. */
+  private mimic(dt: number) {
+    this.follow(dt);
+    this.root.position.copy(this.pos);
+    if (this.hidden) return;
+    this.yaw = dampAng(this.yaw, this.net?.yaw ?? this.yaw, 12, dt);
+    this.root.rotation.y = this.yaw;
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    this.anim(this.hu, dt, this.vel.x * s + this.vel.z * c, -this.vel.x * c + this.vel.z * s, { aiming: this.see && this.alert, crouch: this.crouched, holster: this.team === 'e' ? !this.alert : !this.g.combat });
+  }
+  /** Sparo replicato: solo effetti. */
+  shoot(e: V3) {
+    const g = this.g, m = this.hidden ? v3(this.pos.x, this.pos.y + 1.2, this.pos.z) : this.hu.muzzle(v3());
+    this.hu.kick(0.6);
+    g.fx.tracer(m, e, this.team === 'e' ? 0xff7a50 : 0xffe09a, 0.018);
+    g.fx.muzzle(m, 0xffc070, 0.6);
+    sfx.shot('colpo', this.pos.distanceTo(g.stage.cam.position) + 6);
   }
   private fire(t: Actor, d: number) {
     const g = this.g, st = this.st;
@@ -329,7 +395,7 @@ export class Soldier extends Actor {
       sfx.shot('razzo', pd);
       return;
     }
-    let p = st.acc * clamp(1.15 - (d / st.range) * 0.75, 0.15, 1);
+    let p = st.acc * (this.team === 'e' ? rules().acc : 1) * clamp(1.15 - (d / st.range) * 0.75, 0.15, 1);
     const sp = Math.hypot(t.vel.x, t.vel.z);
     if (sp > 5.5) p *= 0.5;
     else if (sp > 2.5) p *= 0.75;
@@ -343,7 +409,9 @@ export class Soldier extends Actor {
       const w = g.map.col.ray(m.x, m.y, m.z, dir.x, dir.y, dir.z, d + 14);
       e.copy(m).addScaledVector(dir, w);
       if (w < d + 13 && Math.random() < 0.6) g.fx.sparks(e, 3);
+      if (w < d + 13) g.map.props?.glass(g, e.x, e.y, e.z, 0.4, true);
     }
+    g.coop?.shot(this, e);
     g.fx.tracer(m, e, this.team === 'e' ? 0xff7a50 : 0xffe09a, 0.018);
     g.fx.muzzle(m, 0xffc070, 0.6);
     sfx.shot('colpo', pd + 6);
@@ -379,18 +447,20 @@ export class Soldier extends Actor {
 }
 
 const SS: Record<StructKind, { hp: number; r: number; h: number; name: string; bounty: number; fire: number }> = {
-  antiaerea: { hp: 420, r: 2.2, h: 3.4, name: 'Batteria antiaerea', bounty: 600, fire: 2.1 },
-  radar: { hp: 480, r: 2.6, h: 5.4, name: 'Stazione radar', bounty: 600, fire: 0 },
-  motovedetta: { hp: 520, r: 3.6, h: 5, name: 'Motovedetta', bounty: 700, fire: 1.8 },
-  blindato: { hp: 950, r: 2.2, h: 3, name: 'Blindato nemico', bounty: 1000, fire: 2.6 },
+  antiaerea: { hp: 420, r: 2.2, h: 3.4, name: 'Torretta anti-drone', bounty: 600, fire: 2.1 },
+  radar: { hp: 480, r: 2.6, h: 5.4, name: 'Antenna pirata', bounty: 600, fire: 0 },
+  motovedetta: { hp: 520, r: 3.6, h: 5, name: 'Motoscafo Zero9', bounty: 700, fire: 1.8 },
+  blindato: { hp: 950, r: 2.2, h: 3, name: 'Furgone corazzato', bounty: 1000, fire: 2.6 },
   generatore: { hp: 320, r: 1.4, h: 2.3, name: 'Generatore', bounty: 300, fire: 0 },
 };
 export const BURNT = new THREE.MeshStandardMaterial({ color: 0x0d0c0b, roughness: 1 });
+BURNT.userData.shared = true;
 
 export class Struct extends Actor {
   head?: THREE.Object3D;
   private cd = rand(1, 3);
   private smokeT = 0;
+  private ruinT = 0;
   private path: number;
   private box?: ReturnType<Game['map']['col']['add']>;
   range = 130;
@@ -426,7 +496,9 @@ export class Struct extends Actor {
   update(dt: number) {
     const g = this.g;
     if (this.dead) {
-      if ((this.smokeT -= dt) <= 0) {
+      // le rovine non restano per sempre
+      if ((this.ruinT += dt) > 60) this.gone = true;
+      if (this.ruinT < 25 && (this.smokeT -= dt) <= 0) {
         this.smokeT = 0.16;
         g.fx.smoke.emit(this.pos.x + rand(-0.6, 0.6), this.pos.y + 1.6, this.pos.z + rand(-0.6, 0.6), 0.6, 2.8, 0.2, 0.06, 0.06, 0.06, 0.5, 1.2, 3, 1.4);
         if (Math.random() < 0.7) g.fx.hot.emit(this.pos.x + rand(-1, 1), this.pos.y + 1, this.pos.z + rand(-1, 1), 0, 1.6, 0, 2, 0.8, 0.2, 0.8, 1.1, 0.6);
@@ -434,6 +506,7 @@ export class Struct extends Actor {
       if (this.kind === 'motovedetta' && this.pos.y > -4) { this.pos.y -= dt * 0.4; this.root.rotation.z += dt * 0.06; this.root.position.y = this.pos.y; }
       return;
     }
+    if (this.puppet) return;
     if (this.kind === 'motovedetta') {
       const t = g.time * 0.12 + this.path;
       const x = this.path + Math.sin(t) * 26;
@@ -470,7 +543,10 @@ export class Struct extends Actor {
       });
   }
   release() {
-    if (this.box) this.g.map.col.remove(this.box);
+    if (!this.box) return;
+    this.g.map.col.remove(this.box);
+    this.box = undefined;
+    this.g.map.rebake();
   }
 }
 
@@ -480,7 +556,7 @@ export class EnemyHeli extends Actor {
   private cd = 3;
   private burst = 0;
   private ph = rand(6.28);
-  private fall = 0;
+  private drop = 0;
   constructor(g: Game, x: number, y: number, z: number) {
     super(g, 'e');
     this.m = heliModel(true);
@@ -488,7 +564,7 @@ export class EnemyHeli extends Actor {
     this.pos.set(x, y, z);
     this.hp = this.maxHp = 420;
     this.r = 2.6; this.h = 3.8;
-    this.name = 'Elicottero nemico';
+    this.name = 'Elicottero Zero9';
     this.bounty = 900;
     this.flying = true;
   }
@@ -500,8 +576,8 @@ export class EnemyHeli extends Actor {
     this.m.rotor.rotation.y += dt * 26;
     this.m.tail.rotation.x += dt * 30;
     if (this.dead) {
-      this.fall += dt * 14;
-      this.pos.y -= this.fall * dt;
+      this.drop += dt * 14;
+      this.pos.y -= this.drop * dt;
       this.yaw += dt * 5;
       this.pos.addScaledVector(this.vel, dt * 0.5);
       g.fx.trail(this.pos, 0xff7020);
@@ -520,7 +596,7 @@ export class EnemyHeli extends Actor {
         this.cd = --this.burst > 0 ? 0.13 : rand(2, 3.4);
         const m = v3(this.pos.x, this.pos.y + 0.9, this.pos.z);
         t.center(_b);
-        const d = m.distanceTo(_b), hit = Math.random() < 0.3;
+        const d = m.distanceTo(_b), hit = Math.random() < 0.3 * rules().acc;
         if (d < 120 && g.map.col.los(m, _b)) {
           if (!hit) _b.add(_a.set(rand(-4, 4), rand(-3, 3), rand(-4, 4)));
           g.fx.tracer(m, _b, 0xff6040, 0.05);

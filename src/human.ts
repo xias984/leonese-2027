@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { cached, clamp, damp, lerp, v3 } from './util';
+import { cached, clamp, lerp, v3 } from './util';
 import { GUN_LEN, gunModel } from './models';
 import type { WeaponId } from './weapons';
 
@@ -11,12 +11,18 @@ export interface Outfit {
   trim: number;
   pants: number;
   boots: number;
-  vest?: number;
-  head: 'capelli' | 'casco' | 'basco' | 'berretto' | 'cappuccio' | 'cappello' | 'coda' | 'visiera';
+  head: 'capelli' | 'rasato' | 'berretta' | 'cuffie' | 'cappuccio' | 'cappello' | 'coda' | 'visiera';
   headColor?: number;
   scarf?: number;
   band?: number;
-  goggles?: number;
+  /** Occhiali smart con filo di luce. */
+  shades?: number;
+  /** Striscia luminosa cucita sulla giacca. */
+  led?: number;
+  /** Piumino trapuntato. */
+  puffer?: boolean;
+  /** Catena d'oro. */
+  chain?: boolean;
   mask?: number;
   coat?: boolean;
   beard?: boolean;
@@ -28,23 +34,25 @@ export interface Outfit {
 
 const base = { skin: 0xc08a66, hair: 0x1c1410, boots: 0x15120f };
 export const OUTFITS = {
-  leonardo: { ...base, id: 'leo', top: 0x4a3a30, trim: 0x6a5542, pants: 0x55534c, head: 'capelli', scarf: 0x9c1f1a, vest: 0x33383c, coat: true } as Outfit,
-  alleato: { ...base, id: 'ally', top: 0x66734a, trim: 0x4d5636, pants: 0x5a5644, head: 'basco', headColor: 0x8a1f1a, vest: 0x434834, band: 0xb4231c } as Outfit,
-  alleato2: { ...base, id: 'ally2', skin: 0x7d5238, top: 0x6f6b4c, trim: 0x545033, pants: 0x4c523f, head: 'casco', headColor: 0x3f4a2b, vest: 0x434834, band: 0xb4231c } as Outfit,
-  fante: { ...base, id: 'fante', top: 0x6a7e90, trim: 0x4d5f70, pants: 0x46535f, head: 'casco', headColor: 0x3a4650, vest: 0x20262c, mask: 0x1a1d20 } as Outfit,
-  corridore: { ...base, id: 'run', top: 0x3d3d46, trim: 0x26262c, pants: 0x303238, head: 'cappuccio', headColor: 0x1d1d22, goggles: 0xff3a20, mask: 0x0e0e10 } as Outfit,
-  pesante: { ...base, id: 'heavy', top: 0x4a4038, trim: 0x2f2924, pants: 0x2b2723, head: 'casco', headColor: 0x35302b, vest: 0x5c5044, goggles: 0xffa020, mask: 0x1a1613, bulk: 1.3, scale: 1.12 } as Outfit,
-  comandante: { ...base, id: 'cmd', hair: 0x8c8780, top: 0x2a1b1d, trim: 0xb58a35, pants: 0x1b1b1f, head: 'berretto', headColor: 0x2a1b1d, vest: 0x15161a, coat: true, bulk: 1.15, scale: 1.12, goggles: 0xff3a20 } as Outfit,
+  // la Nova Leone: cappotti scuri e piumini con un filo di luce ambra
+  leonardo: { ...base, id: 'leo', top: 0x1d1f26, trim: 0x34363f, pants: 0x202229, boots: 0x2a1c14, head: 'capelli', scarf: 0x8c1f1c, coat: true, chain: true } as Outfit,
+  socio: { ...base, id: 'ally', top: 0x2b2d34, trim: 0x44474f, pants: 0x1f2126, boots: 0xd8d4c8, head: 'berretta', headColor: 0xc9822a, puffer: true, led: 0xffa62e } as Outfit,
+  socio2: { ...base, id: 'ally2', skin: 0x7d5238, top: 0xb98a3c, trim: 0x6a4d1e, pants: 0x25272c, boots: 0xe6e2d8, head: 'cuffie', headColor: 0x16181b, puffer: true, chain: true } as Outfit,
+  // gli Zero9: tute tecniche nere, neon acido, occhiali smart
+  scagnozzo: { ...base, id: 'z9a', top: 0x17191d, trim: 0x2c3036, pants: 0x3a3f47, boots: 0xdfe3dc, head: 'rasato', puffer: true, led: 0xb4ff2e, shades: 0xb4ff2e, chain: true } as Outfit,
+  rapido: { ...base, id: 'z9b', top: 0x5b6169, trim: 0x23262b, pants: 0x1c1e22, boots: 0xb4ff2e, head: 'cappuccio', headColor: 0x4d535b, led: 0xb4ff2e, mask: 0x101214 } as Outfit,
+  gorilla: { ...base, id: 'z9c', skin: 0xa97352, top: 0x1b1c20, trim: 0x101114, pants: 0x26282d, head: 'rasato', coat: true, tie: 0x7da81e, shades: 0xb4ff2e, chain: true, beard: true, bulk: 1.3, scale: 1.12 } as Outfit,
+  ferro: { ...base, id: 'ferro', hair: 0x8c8780, top: 0x3a1c22, trim: 0x5e2c34, pants: 0x1b1b1f, head: 'capelli', coat: true, tie: 0xb4ff2e, chain: true, bulk: 1.15, scale: 1.12, shades: 0xff3a20 } as Outfit,
   tano: { ...base, id: 'tano', skin: 0xb98463, hair: 0xb9b5ac, top: 0x23242a, trim: 0x34363e, pants: 0x1f2026, head: 'cappello', headColor: 0x1b1c20, coat: true, beard: true, tie: 0x7c1c1c } as Outfit,
   nico: { ...base, id: 'nico', skin: 0xc99270, hair: 0x4a2c18, top: 0x8f2a22, trim: 0xd9d3c4, pants: 0x35445c, head: 'visiera', headColor: 0x22262c } as Outfit,
   mara: { ...base, id: 'mara', skin: 0xb77e5c, hair: 0x5a2517, top: 0x3d566e, trim: 0xc98a2c, pants: 0x3d566e, head: 'coda', band: 0xc98a2c } as Outfit,
-  rocco: { ...base, id: 'rocco', skin: 0x7d5238, top: 0x4c5238, trim: 0x33382a, pants: 0x3a3c33, head: 'visiera', headColor: 0x39402c, vest: 0x2b2e25, beard: true, bulk: 1.2, scale: 1.06 } as Outfit,
+  rocco: { ...base, id: 'rocco', skin: 0x7d5238, top: 0x5a3a24, trim: 0x3a2517, pants: 0x2f3138, head: 'visiera', headColor: 0x1d2024, puffer: true, beard: true, bulk: 1.2, scale: 1.06 } as Outfit,
   contabile: { ...base, id: 'conta', skin: 0xd0a184, hair: 0x2a2320, top: 0x6b6f76, trim: 0x50545b, pants: 0x5a5e65, head: 'capelli', coat: true, tie: 0x2c5a48 } as Outfit,
-  civile1: { ...base, id: 'civ1', skin: 0xc99270, hair: 0x2b1d14, top: 0x4c6b58, trim: 0x36503f, pants: 0x3b4254, head: 'capelli' } as Outfit,
+  civile1: { ...base, id: 'civ1', skin: 0xc99270, hair: 0x2b1d14, top: 0x4c6b58, trim: 0x36503f, pants: 0x3b4254, head: 'cuffie', headColor: 0xe9e6de } as Outfit,
   civile2: { ...base, id: 'civ2', skin: 0xb77e5c, hair: 0x6b4a25, top: 0xb59a6a, trim: 0x8a744c, pants: 0x4a4038, head: 'coda' } as Outfit,
-  civile3: { ...base, id: 'civ3', skin: 0x7d5238, top: 0x37465e, trim: 0x28344a, pants: 0x26282c, head: 'visiera', headColor: 0x7a2a22 } as Outfit,
+  civile3: { ...base, id: 'civ3', skin: 0x7d5238, top: 0x37465e, trim: 0x28344a, boots: 0xdcd8cc, puffer: true, pants: 0x26282c, head: 'visiera', headColor: 0x7a2a22 } as Outfit,
   civile4: { ...base, id: 'civ4', skin: 0xd0a184, hair: 0xa8a49a, top: 0x7a6a5c, trim: 0x5c4f44, pants: 0x50504c, head: 'cappello', headColor: 0x4c443a, coat: true } as Outfit,
-  barone: { ...base, id: 'baron', skin: 0xb07a58, hair: 0x0c0a09, top: 0xd9d3c4, trim: 0xb58a35, pants: 0xcfc8b8, boots: 0x3a2412, head: 'capelli', scarf: 0xb58a35, goggles: 0x35e4ff, vest: 0x7d1d18, coat: true, bulk: 1.35, scale: 1.2 } as Outfit,
+  barone: { ...base, id: 'baron', skin: 0xb07a58, hair: 0x0c0a09, top: 0xd9d3c4, trim: 0xb58a35, pants: 0xcfc8b8, boots: 0x3a2412, head: 'capelli', scarf: 0xb58a35, shades: 0x35e4ff, chain: true, coat: true, bulk: 1.35, scale: 1.2 } as Outfit,
 };
 
 function part(o: Outfit, name: string): THREE.Group {
@@ -55,7 +63,6 @@ function part(o: Outfit, name: string): THREE.Group {
         s.rbox('cloth', o.pants, 0.33 * k, 0.22, 0.22 * k, 0, 0, 0, 0.08);
         s.box('cloth', 0x17130f, 0.35 * k, 0.055, 0.235 * k, 0, 0.1, 0);
         s.box('metal', 0xa08a52, 0.06, 0.045, 0.01, 0, 0.1, 0.12 * k);
-        if (o.vest) for (const x of [-0.18, 0.18]) s.rbox('cloth', o.vest, 0.06, 0.13, 0.12, x * k, 0.03, 0.02, 0.02);
         if (o.coat)
           for (const x of [-1, 1]) {
             s.box('cloth', o.top, 0.17 * k, 0.5, 0.03, x * 0.09 * k, -0.17, -0.135 * k, [0.1, 0, 0]);
@@ -71,18 +78,19 @@ function part(o: Outfit, name: string): THREE.Group {
         s.cap('cloth', o.boots, 0.076, 0.13, 0, -0.3, 0);
         s.rbox('cloth', o.boots, 0.115, 0.1, 0.28, 0, -0.41, 0.055, 0.04);
         s.box('cloth', 0x090807, 0.12, 0.03, 0.29, 0, -0.455, 0.055);
-        s.rbox('cloth', o.trim, 0.13, 0.13, 0.07, 0, 0, 0.055, 0.03);
+        s.box('cloth', 0xe8e4da, 0.118, 0.018, 0.285, 0, -0.44, 0.056);
         break;
       case 'torso': {
         s.rbox('cloth', o.top, 0.35 * k, 0.32, 0.22 * k, 0, 0.17, 0, 0.09);
         s.rbox('cloth', o.top, 0.42 * k, 0.3, 0.26 * k, 0, 0.38, 0, 0.11);
         s.cyl('skin', o.skin, 0.058, 0.068, 0.13, 0, 0.57, 0);
         for (const x of [-1, 1]) s.sph('cloth', o.top, 0.078 * (0.4 + k * 0.6), x * 0.2 * k, 0.455, 0);
-        if (o.vest) {
-          s.rbox('cloth', o.vest, 0.37 * k, 0.36, 0.3 * k, 0, 0.31, 0.005, 0.07);
-          for (const x of [-0.11, 0, 0.11]) s.rbox('cloth', o.trim, 0.085, 0.13, 0.06, x * k, 0.2, 0.155 * k, 0.015);
-          for (const x of [-0.12, 0.12]) s.box('cloth', o.vest, 0.055, 0.05, 0.3 * k, x * k, 0.5, 0);
+        if (o.puffer) for (let q = 0; q < 4; q++) s.rbox('cloth', q % 2 ? o.trim : o.top, (0.44 - q * 0.012) * k, 0.105, 0.3 * k, 0, 0.47 - q * 0.108, 0, 0.05);
+        if (o.led !== undefined) {
+          for (const x of [-1, 1]) s.box('glow', o.led, 0.014, 0.3, 0.012, x * 0.12 * k, 0.32, 0.152 * k, undefined, 1.8);
+          s.box('glow', o.led, 0.26 * k, 0.016, 0.012, 0, 0.45, -0.152 * k, undefined, 1.8);
         }
+        if (o.chain) s.add('metal', new THREE.TorusGeometry(0.095, 0.009, 6, 20), 0xe0b040, { p: [0, 0.485, 0.085 * k], r: [-0.45, 0, 0], s: [1, 1.25, 1] });
         if (o.coat) {
           for (const x of [-1, 1]) {
             s.box('cloth', o.trim, 0.09, 0.24, 0.02, x * 0.1, 0.42, 0.152 * k, [-0.05, 0, x * 0.35]);
@@ -93,10 +101,6 @@ function part(o: Outfit, name: string): THREE.Group {
         if (o.tie !== undefined) {
           s.box('cloth', 0xd8d4c8, 0.13, 0.26, 0.02, 0, 0.42, 0.13 * k, [-0.06, 0, 0]);
           s.box('cloth', o.tie, 0.04, 0.25, 0.02, 0, 0.4, 0.143 * k, [-0.06, 0, 0]);
-        }
-        if (!o.coat && o.vest) {
-          s.rbox('cloth', o.trim, 0.27, 0.34, 0.13, 0, 0.32, -0.2 * k, 0.04);
-          s.cyl('cloth', o.vest, 0.05, 0.05, 0.3, 0, 0.53, -0.2 * k, [0, 0, Math.PI / 2]);
         }
         if (o.scarf) {
           s.add('cloth', new THREE.TorusGeometry(0.088, 0.04, 8, 16), o.scarf, { p: [0, 0.55, 0.012], r: [Math.PI / 2 - 0.15, 0, 0] });
@@ -121,14 +125,16 @@ function part(o: Outfit, name: string): THREE.Group {
           s.sph('cloth', o.hair, 0.12, 0, 0.165, -0.018, [0.92, 0.95, 1.02], 16);
           s.sph('cloth', o.hair, 0.09, 0.02, 0.232, 0.035, [1.05, 0.5, 0.95], 12);
           s.rbox('cloth', o.hair, 0.18, 0.11, 0.09, 0, 0.09, -0.07, 0.04);
-        } else if (o.head === 'casco') {
-          s.add('cloth', new THREE.SphereGeometry(0.142, 18, 10, 0, 6.283, 0, 1.7), o.headColor!, { p: [0, 0.155, -0.005], s: [0.95, 0.96, 1.08] });
-          s.box('cloth', 0x14161a, 0.2, 0.02, 0.05, 0, 0.17, 0.145);
-          for (const x of [-1, 1]) s.box('cloth', 0x14161a, 0.02, 0.12, 0.03, x * 0.105, 0.09, 0.02);
-        } else if (o.head === 'basco') {
-          s.sph('cloth', o.hair, 0.115, 0, 0.14, -0.02, [0.92, 0.95, 1], 14);
-          s.sph('cloth', o.headColor!, 0.145, 0.025, 0.225, -0.005, [1, 0.38, 1], 16);
-          s.box('metal', 0xd2a83c, 0.03, 0.035, 0.012, -0.05, 0.215, 0.13);
+        } else if (o.head === 'rasato') {
+          s.sph('cloth', o.hair, 0.114, 0, 0.15, -0.016, [0.9, 0.96, 1], 16);
+        } else if (o.head === 'cuffie') {
+          s.sph('cloth', o.hair, 0.12, 0, 0.163, -0.018, [0.92, 0.96, 1.02], 16);
+          s.add('gloss', new THREE.TorusGeometry(0.124, 0.012, 6, 18, Math.PI), o.headColor!, { p: [0, 0.14, -0.005] });
+          for (const x of [-1, 1]) s.cyl('gloss', o.headColor!, 0.042, 0.042, 0.035, x * 0.115, 0.125, 0, [0, 0, Math.PI / 2], 14);
+        } else if (o.head === 'berretta') {
+          s.sph('cloth', o.hair, 0.116, 0, 0.12, -0.02, [0.92, 0.9, 1], 14);
+          s.sph('cloth', o.headColor!, 0.126, 0, 0.195, -0.012, [0.95, 0.86, 1.02], 16);
+          s.cyl('cloth', o.headColor!, 0.124, 0.126, 0.05, 0, 0.178, -0.008, undefined, 18);
         } else if (o.head === 'cappello') {
           // borsalino: cupola, nastro e falda larga
           s.sph('cloth', o.hair, 0.117, 0, 0.13, -0.02, [0.92, 0.95, 1], 14);
@@ -144,19 +150,14 @@ function part(o: Outfit, name: string): THREE.Group {
           s.sph('cloth', o.hair, 0.117, 0, 0.125, -0.02, [0.92, 0.92, 1], 14);
           s.add('cloth', new THREE.SphereGeometry(0.13, 18, 9, 0, 6.283, 0, 1.5), o.headColor!, { p: [0, 0.165, -0.008], s: [0.95, 0.86, 1.04] });
           s.rbox('cloth', o.headColor!, 0.17, 0.016, 0.12, 0, 0.185, 0.155, 0.007, [0.14, 0, 0]);
-        } else if (o.head === 'berretto') {
-          s.sph('cloth', o.hair, 0.117, 0, 0.13, -0.02, [0.92, 0.95, 1], 14);
-          s.cyl('cloth', o.headColor!, 0.165, 0.12, 0.08, 0, 0.255, -0.005, [0.1, 0, 0], 20);
-          s.cyl('metal', 0xb58a35, 0.121, 0.121, 0.03, 0, 0.21, 0, undefined, 20);
-          s.box('gloss', 0x0c0c0e, 0.16, 0.012, 0.09, 0, 0.198, 0.135, [0.3, 0, 0]);
-          s.sph('metal', 0xd2a83c, 0.025, 0, 0.255, 0.135);
         } else {
           s.sph('cloth', o.headColor!, 0.142, 0, 0.14, -0.025, [0.95, 1.12, 1.02], 16);
           s.cyl('cloth', o.headColor!, 0.09, 0.14, 0.1, 0, 0, -0.02);
         }
-        if (o.goggles !== undefined) {
-          s.rbox('cloth', 0x101113, 0.17, 0.055, 0.06, 0, 0.142, 0.092, 0.02);
-          for (const x of [-1, 1]) s.box('glow', o.goggles, 0.055, 0.026, 0.01, x * 0.042, 0.142, 0.124, undefined, 2.6);
+        if (o.shades !== undefined) {
+          s.rbox('gloss', 0x08090b, 0.178, 0.042, 0.05, 0, 0.144, 0.088, 0.018);
+          s.box('glow', o.shades, 0.15, 0.006, 0.006, 0, 0.162, 0.113, undefined, 2);
+          for (const x of [-1, 1]) s.box('gloss', 0x08090b, 0.008, 0.012, 0.12, x * 0.095, 0.15, 0.03);
         }
         break;
       }
@@ -178,7 +179,13 @@ const DOWN = v3(0, -1, 0);
 const A = 0.28, B = 0.27;
 const _d = v3(), _p = v3(), _e = v3(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 
-export type Pose = 'mira' | 'riposo' | 'seduto';
+export interface Motion {
+  aiming?: boolean; pitch?: number; crouch?: boolean; air?: boolean; swim?: boolean; dead?: boolean; talk?: boolean; panic?: boolean;
+  /** Arma riposta; seduto; su una scala; telefono all'orecchio. */
+  holster?: boolean; seat?: boolean; climb?: boolean; phone?: boolean;
+  /** Metri già percorsi in caduta; velocità di svolta per inclinare il busto. */
+  drop?: number; turn?: number;
+}
 
 /** Manichino articolato con cinematica inversa delle braccia sull'arma. Fronte = +Z. */
 export class Human {
@@ -192,17 +199,33 @@ export class Human {
   private legs: { t: THREE.Group; s: THREE.Group }[] = [];
   private arms: { u: THREE.Group; l: THREE.Group; s: THREE.Vector3 }[] = [];
   private phase = Math.random() * 6;
-  private aim = 0;
-  private crouch = 0;
   private recoil = 0;
   private dead = 0;
   private fall = Math.random() > 0.5 ? 1 : -1;
   private gunLen = 0.7;
   private twoHand = true;
   private armed = false;
-  private talk = 0;
-  private lookX = 0;
   private still = Math.random() * 9;
+  private lookX = 0;
+  // pesi delle pose: ognuno scivola verso il suo valore, così nessun passaggio è uno scatto
+  private v = 0;
+  private fw = 0;
+  private sd = 0;
+  private lean = 0;
+  private aim = 0;
+  private hold = 0;
+  private crouch = 0;
+  private air = 0;
+  private long = 0;
+  private swim = 0;
+  private land = 0;
+  private seat = 0;
+  private climb = 0;
+  private call = 0;
+  private talk = 0;
+  private panic = 0;
+  private cell: THREE.Group | null = null;
+  private casts = true;
 
   constructor(public o: Outfit, gun?: WeaponId | 'rpg') {
     const k = o.bulk ?? 1;
@@ -241,11 +264,23 @@ export class Human {
     this.armed = true;
     this.gunMount.clear();
     this.gunMount.add(gunModel(g));
+    this.casts = true;
     this.gunLen = GUN_LEN[g];
     this.twoHand = g !== 'pistola';
   }
   kick(a = 1) {
     this.recoil = Math.min(1.4, this.recoil + a);
+    this.hold = 1;
+  }
+  /** Atterraggio: le gambe si piegano in proporzione all'urto e poi si raddrizzano. */
+  impact(k: number) {
+    this.land = Math.max(this.land, Math.min(1.25, k));
+  }
+  /** Da lontano basta la macchia di contatto: la vera ombra costa quanto disegnare il personaggio due volte. */
+  shadow(on: boolean) {
+    if (this.casts === on) return;
+    this.casts = on;
+    this.root.traverse((o) => { o.castShadow = on; });
   }
   muzzle(out: THREE.Vector3) {
     this.gunMount.updateWorldMatrix(true, false);
@@ -265,76 +300,119 @@ export class Human {
     a.l.quaternion.copy(_q1.invert()).multiply(_q2.setFromUnitVectors(DOWN, _p));
   }
   /** fwd/side: velocità locale in m/s. */
-  update(dt: number, fwd: number, side: number, opt: { aiming?: boolean; pitch?: number; crouch?: boolean; air?: boolean; swim?: boolean; dead?: boolean; talk?: boolean; panic?: boolean } = {}) {
+  update(dt: number, fwd: number, side: number, opt: Motion = {}) {
     if (opt.dead) {
-      this.dead = Math.min(1, this.dead + dt * 2.2);
-      const e = 1 - Math.pow(1 - this.dead, 3);
+      this.dead = Math.min(1, this.dead + dt * 1.9);
+      // ci si affloscia, si cade, un piccolo rimbalzo a terra
+      const d = this.dead, e = d * d * (3 - 2 * d), b = Math.sin(clamp((d - 0.72) / 0.28, 0, 1) * Math.PI) * 0.05;
+      this.body.rotation.set(-e * 1.5 + b, 0, this.fall * e * 0.25);
+      this.body.position.y = e * 0.14 + b;
+      this.legs.forEach((l, i) => {
+        l.t.rotation.x += ((i ? -0.1 : -0.35) - l.t.rotation.x) * Math.min(1, dt * 7);
+        l.s.rotation.x += ((i ? 0.15 : 0.7) - l.s.rotation.x) * Math.min(1, dt * 7);
+      });
+      return;
+    }
+    if (this.dead > 0) {
+      // ci si rialza da terra
+      this.dead = Math.max(0, this.dead - dt * 1.5);
+      const e = smooth(this.dead, 0, 1);
       this.body.rotation.set(-e * 1.5, 0, this.fall * e * 0.25);
       this.body.position.y = e * 0.14;
-      this.legs[0].t.rotation.x = -e * 0.35;
-      this.legs[0].s.rotation.x = e * 0.7;
-      return;
     }
-    const sp = Math.hypot(fwd, side);
+    const to = (a: number, b: number | boolean | undefined, k: number) => a + (Number(b ?? 0) - a) * (1 - Math.exp(-k * dt));
+    const was = this.v;
+    this.v = to(this.v, Math.hypot(fwd, side), 11);
+    this.fw = to(this.fw, clamp(fwd / 1.4, -1, 1), 9);
+    this.sd = to(this.sd, clamp(side / 4, -1, 1), 9);
+    this.lean = to(this.lean, clamp((this.v - was) / Math.max(dt, 0.004) / 60, -0.16, 0.16), 6);
+    this.talk = to(this.talk, opt.talk, 6);
+    this.aim = to(this.aim, opt.aiming, 13);
+    this.hold = to(this.hold, this.armed && !opt.holster, 9);
+    this.crouch = to(this.crouch, opt.crouch, 9);
+    this.air = to(this.air, opt.air, opt.air ? 10 : 13);
+    this.long = to(this.long, opt.air && (opt.drop ?? 0) > 2.5, 4);
+    this.swim = to(this.swim, opt.swim, 7);
+    this.seat = to(this.seat, opt.seat, 11);
+    this.climb = to(this.climb, opt.climb, 10);
+    this.call = to(this.call, opt.phone, 7);
+    this.panic = to(this.panic, opt.panic, 8);
+    this.land = to(this.land, 0, 6.5);
+    this.recoil = to(this.recoil, 0, 13);
     this.still += dt;
-    this.talk = damp(this.talk, opt.talk ? 1 : 0, 6, dt);
-    this.aim = damp(this.aim, opt.aiming ? 1 : 0, 14, dt);
-    this.crouch = damp(this.crouch, opt.crouch ? 1 : 0, 9, dt);
-    this.recoil = damp(this.recoil, 0, 13, dt);
-    this.phase += dt * (sp > 0.2 ? 3 + sp * 1.35 : 1.4) * (opt.swim ? 0.7 : 1);
-    const run = clamp(sp / 6.5, 0, 1), ph = this.phase, dir = fwd < -0.3 ? -1 : 1;
-    const amp = sp > 0.2 ? lerp(0.35, 0.95, run) : 0;
-    const strafe = clamp(side / 4, -1, 1);
+    const sp = this.v, go = smooth(sp, 0.12, 1.2), idle = 1 - go;
+    this.phase += dt * lerp(1.4, 3 + sp * 1.35, go) * (1 - this.swim * 0.3) * (1 - this.air * 0.7);
+    const run = clamp((sp - 1) / 5.5, 0, 1), ph = this.phase;
+    // passando da avanti a indietro il passo si accorcia e si inverte, senza salti
+    const dir = this.fw < 0 ? 1 + 2 * Math.max(-1, this.fw * 1.3) : 1;
+    const amp = go * lerp(0.35, 0.95, run), ground = 1 - Math.max(this.air, this.swim, this.climb, this.seat);
+    const bend = Math.min(1.15, this.crouch + this.land * 0.85);
+    const w = Math.sin(this.still * 0.5) * 0.05 * idle * ground * (1 - this.crouch);
     this.legs.forEach((l, i) => {
-      const p = ph + i * Math.PI, sw = Math.sin(p) * amp * dir;
-      let th = -sw, kn = Math.max(0, Math.cos(p * 1)) * amp * 1.35 + 0.04;
-      if (opt.air) { th = i ? -0.7 : 0.25; kn = i ? 1 : 0.5; }
-      if (opt.swim) { th = Math.sin(p * 2) * 0.4 + 0.3; kn = 0.4; }
-      th -= this.crouch * 1.05;
-      kn += this.crouch * 1.7;
-      l.t.rotation.set(th * (1 - Math.abs(strafe) * 0.4), 0, -strafe * Math.sin(p) * 0.3);
+      const p = ph + i * Math.PI, sg = i ? 1 : -1;
+      let th = -Math.sin(p) * amp * dir, kn = Math.max(0, Math.cos(p)) * amp * 1.35 + 0.04;
+      const kick = Math.sin(this.still * 11 + i * Math.PI) * 0.45 * this.long;
+      th = lerp(th, (i ? -0.7 : 0.25) + kick, this.air);
+      kn = lerp(kn, i ? 1 : 0.5, this.air);
+      th = lerp(th, Math.sin(p * 2) * 0.4 + 0.3, this.swim);
+      kn = lerp(kn, 0.4, this.swim);
+      const c = Math.sin(this.still * 7 + i * Math.PI);
+      th = lerp(th, -0.85 + c * 0.45, this.climb);
+      kn = lerp(kn, 1.25 - c * 0.4, this.climb);
+      th = lerp(th - bend * 1.05, -1.4, this.seat);
+      kn = lerp(kn + bend * 1.7, 1.4, this.seat);
+      l.t.rotation.set(th * (1 - Math.abs(this.sd) * 0.4 * ground), 0, -this.sd * Math.sin(p) * 0.3 * ground + (sg * 0.05 - w) * idle * ground);
       l.s.rotation.x = kn;
     });
-    if (sp < 0.2 && !opt.crouch && !opt.air) {
-      // peso su una gamba: chi sta fermo non è mai immobile
-      const w = Math.sin(this.still * 0.5) * 0.05;
-      this.legs[0].t.rotation.z = -0.05 - w;
-      this.legs[1].t.rotation.z = 0.05 - w;
-      this.pelvis.position.x = w * 0.45;
-    } else this.pelvis.position.x = 0;
-    const bob = sp > 0.2 ? Math.abs(Math.sin(ph)) * 0.05 * (0.4 + run) : Math.sin(ph) * 0.006;
-    this.pelvis.position.y = 0.95 - this.crouch * 0.36 - run * 0.03 + bob;
-    this.pelvis.rotation.y = Math.sin(ph) * amp * 0.16;
-    this.pelvis.rotation.z = Math.cos(ph) * amp * 0.045 - strafe * 0.05;
+    this.pelvis.position.x = w * 0.45;
+    const bob = lerp(Math.sin(ph) * 0.006, Math.abs(Math.sin(ph)) * 0.05 * (0.4 + run), go) * ground;
+    this.pelvis.position.y = 0.95 - bend * 0.36 - run * 0.03 - this.seat * 0.42 + bob;
+    this.pelvis.rotation.y = Math.sin(ph) * amp * 0.16 * ground;
+    this.pelvis.rotation.z = (Math.cos(ph) * amp * 0.045 - this.sd * 0.05) * ground;
     const pitch = opt.pitch ?? 0;
-    this.torso.rotation.set(lerp(run * 0.24 * dir, -pitch * 0.75, this.aim) + this.crouch * 0.18, -this.pelvis.rotation.y * 1.9 + this.aim * 0.12, -this.pelvis.rotation.z * 1.3 + Math.sin(this.still * 0.5) * 0.012);
+    this.torso.rotation.set(lerp(run * 0.24 * dir + this.lean, -pitch * 0.75, this.aim) + bend * 0.2 - this.long * 0.15 + this.climb * 0.12, -this.pelvis.rotation.y * 1.9 + this.aim * 0.12, -this.pelvis.rotation.z * 1.3 + Math.sin(this.still * 0.5) * 0.012 - (opt.turn ?? 0) * 0.12 * run);
     // sguardo che vaga, cenni del capo quando parla
-    this.lookX = damp(this.lookX, sp < 0.3 && !this.talk ? Math.sin(this.still * 0.37) * Math.sin(this.still * 0.23) * 0.5 : 0, 3, dt);
+    this.lookX = to(this.lookX, idle * (1 - this.talk) * Math.sin(this.still * 0.37) * Math.sin(this.still * 0.23) * 0.5, 3);
     const nod = Math.sin(this.still * 7.3) * 0.05 + Math.sin(this.still * 3.1) * 0.05;
-    this.head.rotation.set(lerp(-run * 0.15, -pitch * 0.25, this.aim) + nod * this.talk, (this.lookX + Math.sin(this.still * 2.2) * 0.08 * this.talk) * (1 - this.aim) - this.aim * 0.1, Math.sin(this.still * 1.7) * 0.05 * this.talk);
-    if (!this.armed) {
-      // mani libere: braccia che oscillano, gesti all'italiana mentre parla
-      for (const i of [0, 1]) {
-        const sd = i ? 1 : -1, sw = Math.sin(ph + (i ? 0 : Math.PI)) * amp, tk = this.talk * (i ? 1 : 0.55), q = this.still * (i ? 5.1 : 4.3);
-        const t = _t.set(sd * (0.27 + 0.02 * k0(this.o)), -0.06 + run * 0.12 + Math.abs(sw) * 0.05, 0.05 + sw * 0.32 + run * 0.08);
-        t.x += (sd * (0.2 + Math.sin(q) * 0.05) - t.x) * tk;
-        t.y += (0.24 + Math.sin(q * 1.3) * 0.08 - t.y) * tk;
-        t.z += (0.32 + Math.cos(q) * 0.05 - t.z) * tk;
-        if (opt.panic) t.set(sd * 0.2, 0.75, 0.12 + Math.sin(ph * 2 + i) * 0.06);
-        this.reach(i, t);
-      }
-      return;
+    this.head.rotation.set(lerp(-run * 0.15, -pitch * 0.25, this.aim) + nod * this.talk - this.climb * 0.3, (this.lookX + Math.sin(this.still * 2.2) * 0.08 * this.talk) * (1 - this.aim) - this.aim * 0.1, Math.sin(this.still * 1.7) * 0.05 * this.talk + this.call * 0.1);
+    // arma: in mano o riposta sotto la giacca
+    const g = this.gunMount, a = this.aim, h = this.hold * (1 - this.climb) * (1 - this.seat), rc = this.recoil;
+    if (this.armed) {
+      const sway = Math.sin(ph) * 0.025 * (amp + 0.1) * (1 - a);
+      g.position.set(lerp(-0.12, -0.115, a) + sway, lerp(0.18, 0.44, a) - (1 - h) * 0.2, lerp(0.24, this.twoHand ? 0.23 : 0.42, a) - rc * 0.05 - (1 - h) * 0.14);
+      g.rotation.set(lerp(0.55, -pitch * 0.25, a) - rc * 0.07 + (1 - h) * 0.8, lerp(0.62, -this.aim * 0.12, a), 0);
+      g.updateMatrix();
+      g.visible = h > 0.3;
     }
-    // arma
-    const g = this.gunMount, a = this.aim, rc = this.recoil;
-    const sway = Math.sin(ph) * 0.025 * (amp + 0.1) * (1 - a);
-    g.position.set(lerp(-0.12, -0.115, a) + sway, lerp(0.18, 0.44, a), lerp(0.24, this.twoHand ? 0.23 : 0.42, a) - rc * 0.05);
-    g.rotation.set(lerp(0.55, -pitch * 0.25, a) - rc * 0.07, lerp(0.62, -this.aim * 0.12, a), 0);
-    g.updateMatrix();
-    this.reach(0, _t.set(0, -0.02, -0.01).applyMatrix4(g.matrix));
-    if (this.twoHand) this.reach(1, _t.set(0.01, 0.01, 0.34).applyMatrix4(g.matrix));
-    else if (a > 0.3) this.reach(1, _t.set(0.03, -0.03, 0.02).applyMatrix4(g.matrix));
-    else this.reach(1, _t.set(0.27, -0.06, 0.06 + Math.sin(ph) * amp * 0.28));
+    const k = this.o.bulk ?? 1;
+    for (const i of [0, 1]) {
+      // mani libere: braccia che oscillano, gesti all'italiana mentre parla
+      const sg = i ? 1 : -1, sw = Math.sin(ph + (i ? 0 : Math.PI)) * amp, tk = this.talk * (i ? 1 : 0.55), q = this.still * (i ? 5.1 : 4.3);
+      const t = _t.set(sg * (0.27 + 0.02 * k), -0.06 + run * 0.12 + Math.abs(sw) * 0.05, 0.05 + sw * 0.32 + run * 0.08);
+      const mix = (x: number, y: number, z: number, f: number) => t.set(lerp(t.x, x, f), lerp(t.y, y, f), lerp(t.z, z, f));
+      mix(sg * (0.2 + Math.sin(q) * 0.05), 0.24 + Math.sin(q * 1.3) * 0.08, 0.32 + Math.cos(q) * 0.05, tk);
+      mix(sg * 0.2, 0.75, 0.12 + Math.sin(ph * 2 + i) * 0.06, this.panic);
+      if (h > 0.01) {
+        const other = i === 1 && !this.twoHand;
+        if (!other || a > 0.02) {
+          const u = other ? _u.set(0.03, -0.03, 0.02) : i ? _u.set(0.01, 0.01, 0.34) : _u.set(0, -0.02, -0.01);
+          u.applyMatrix4(g.matrix);
+          mix(u.x, u.y, u.z, other ? h * a : h);
+        }
+      }
+      mix(sg * (0.42 + Math.sin(this.still * 9 + i) * 0.05), 0.5 + Math.sin(this.still * 12 + i * 2) * 0.12, 0.1, Math.max(this.long, this.air * 0.35 * (1 - h)));
+      mix(sg * 0.16, 0.78 + Math.sin(this.still * 7 + i * Math.PI) * 0.17, 0.3, this.climb);
+      mix(sg * 0.15, 0.14, 0.36, this.seat);
+      if (!i) mix(-0.15, 0.66, 0.07, this.call);
+      this.reach(i, t);
+    }
+    if (opt.phone && !this.cell) {
+      this.cell = cached('cell', (s) => { s.rbox('gloss', 0x0b0c0e, 0.018, 0.15, 0.075, 0, 0, 0, 0.008); s.box('glow', 0x9fd8ff, 0.004, 0.13, 0.062, 0.01, 0, 0, undefined, 0.9); });
+      this.cell.position.set(-0.13, 0.71, 0.05);
+      this.cell.rotation.x = 0.25;
+      this.torso.add(this.cell);
+    }
+    if (this.cell) this.cell.visible = this.call > 0.6;
   }
   sit() {
     this.legs.forEach((l) => { l.t.rotation.x = -1.4; l.s.rotation.x = 1.4; });
@@ -343,4 +421,5 @@ export class Human {
   }
 }
 const _t = v3();
-const k0 = (o: Outfit) => o.bulk ?? 1;
+const _u = v3();
+const smooth = (x: number, a: number, b: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };

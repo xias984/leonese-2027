@@ -1,4 +1,4 @@
-﻿import * as THREE from 'three';
+import * as THREE from 'three';
 import { rng } from './util';
 
 function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -38,8 +38,17 @@ function stains(x: CanvasRenderingContext2D, w: number, h: number, n: number, a:
 }
 
 const memo = new Map<string, unknown>();
+/** Le texture memorizzate servono a più mappe: non vanno liberate insieme a una sola. */
+function share(v: unknown) {
+  if (v instanceof THREE.Texture) v.userData.shared = true;
+  else if (v && typeof v === 'object') Object.values(v).forEach(share);
+}
 function once<T>(k: string, f: () => T): T {
-  if (!memo.has(k)) memo.set(k, f());
+  if (!memo.has(k)) {
+    const v = f();
+    share(v);
+    memo.set(k, v);
+  }
   return memo.get(k) as T;
 }
 
@@ -331,10 +340,10 @@ export const facades = () =>
   });
 
 export const SIGNS = [
-  ['BAR LEONESE', '#ffb347', '#23120a'], ['FARMACIA', '#4dffa0', '#07190f'], ['PANIFICIO', '#ffd9a0', '#2a1608'],
-  ['HOTEL PORTO', '#ff5a4d', '#1d0808'], ['CINEMA AURORA', '#ffe45e', '#251a05'], ['OFFICINA LEO', '#8fd0ff', '#0a1420'],
-  ['TABACCHI', '#ffffff', '#0c2748'], ['ALIMENTARI', '#c6ff7a', '#122008'], ['TRATTORIA', '#ff9b6b', '#240f07'],
-  ['LAVANDERIA', '#9cf1ff', '#08202a'], ['LIBRERIA', '#e7c9ff', '#1a0c26'], ['PIZZERIA', '#ff7a5a', '#260b05'],
+  ['BAR LEONESE', '#ffb347', '#23120a'], ['FARMACIA 24H', '#4dffa0', '#07190f'], ['POKE LAB', '#ffd9a0', '#2a1608'],
+  ['HOTEL PORTO', '#ff5a7d', '#1d0812'], ['VR ARENA', '#c86bff', '#160a25'], ['E-BIKE & GO', '#8fd0ff', '#0a1420'],
+  ['DRONE SHOP', '#ffffff', '#0c2748'], ['MARKET SMART', '#c6ff7a', '#122008'], ['TRATTORIA', '#ff9b6b', '#240f07'],
+  ['LAVA & VAI', '#9cf1ff', '#08202a'], ['GYM 24H', '#ffe45e', '#251a05'], ['PIZZERIA', '#ff7a5a', '#260b05'],
 ];
 export const signAtlas = () =>
   once('signs', () => {
@@ -399,7 +408,7 @@ export const softDisc = () =>
   });
 
 /** Scritte sui muri e manifesti: danno vita ai vicoli. */
-export const WALLS = ['LEONESE LIBERA', 'VIVA LEO', 'FERRO VATTENE', 'QUI COMANDA LEO', '2027'];
+export const WALLS = ['NOVA LEONE', 'VIVA LEO', 'ZERO9 OUT', 'QUI COMANDA LEO', 'LEONESE 27'];
 export const graffiti = () =>
   once('graffiti', () => {
     const [c, x] = canvas(1024, 256 * WALLS.length);

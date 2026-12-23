@@ -66,6 +66,7 @@ uber.onBeforeCompile = (sh) => {
     .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += glowC;');
 };
 export const MAT = { uber, lamp: new THREE.MeshBasicMaterial({ vertexColors: true }) };
+for (const m of Object.values(MAT)) m.userData.shared = true;
 /** Dettaglio procedurale delle superfici: spento nel preset basso. */
 export function setGrit(on: boolean) {
   if (!!uber.defines!.GRIT === on) return;
@@ -87,8 +88,10 @@ const _e = new THREE.Euler();
 /** Accumula primitive colorate e le fonde in una mesh per materiale. */
 export class Sculpt {
   private parts = new Map<keyof typeof MAT, THREE.BufferGeometry[]>();
+  constructor(private waste = false) {}
 
   add(mat: MatKey, geo: THREE.BufferGeometry, color: number, x: Xf = {}, gain = 1) {
+    if (this.waste) return this;
     const g = geo.index ? geo.toNonIndexed() : geo.clone();
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'color') g.deleteAttribute(k);
     const p = x.p ?? [0, 0, 0], r = x.r ?? [0, 0, 0], s = x.s ?? [1, 1, 1];
@@ -201,10 +204,18 @@ export function fin(pts: [number, number][], thick: number) {
   return g;
 }
 
+/** Libera un materiale e le texture che possiede; quelle condivise (`userData.shared`) restano in memoria. */
+function freeMaterial(m: THREE.Material) {
+  if (m.userData.shared) return;
+  for (const v of Object.values(m)) if (v instanceof THREE.Texture && !v.userData.shared) v.dispose();
+  m.dispose();
+}
 export function disposeTree(root: THREE.Object3D) {
   root.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (m.geometry && !m.geometry.userData.shared) m.geometry.dispose();
+    if (m.geometry && !m.geometry.userData.shared && !(o as THREE.Sprite).isSprite) m.geometry.dispose();
+    if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
+    for (const k of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) freeMaterial(k);
   });
 }
 
