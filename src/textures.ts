@@ -1,0 +1,319 @@
+﻿import * as THREE from 'three';
+import { rng } from './util';
+
+function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return [c, c.getContext('2d')!];
+}
+function tex(c: HTMLCanvasElement, srgb = true, repeat = true) {
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+function speckle(x: CanvasRenderingContext2D, w: number, h: number, n: number, a: number, r: () => number) {
+  for (let i = 0; i < n; i++) {
+    const v = r() > 0.5 ? 255 : 0;
+    x.fillStyle = `rgba(${v},${v},${v},${r() * a})`;
+    x.fillRect(r() * w, r() * h, 1 + r() * 2, 1 + r() * 2);
+  }
+}
+function stains(x: CanvasRenderingContext2D, w: number, h: number, n: number, a: number, r: () => number) {
+  for (let i = 0; i < n; i++) {
+    const cx = r() * w, cy = r() * h, rad = 20 + r() * 90;
+    const v = r() > 0.6 ? 200 : 0;
+    // disegnata anche oltre i bordi: la texture resta ripetibile
+    for (const ox of [-w, 0, w])
+      for (const oy of [-h, 0, h]) {
+        const g = x.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, rad);
+        g.addColorStop(0, `rgba(${v},${v},${v},${a})`);
+        g.addColorStop(1, `rgba(${v},${v},${v},0)`);
+        x.fillStyle = g;
+        x.fillRect(cx + ox - rad, cy + oy - rad, rad * 2, rad * 2);
+      }
+  }
+}
+
+const memo = new Map<string, unknown>();
+function once<T>(k: string, f: () => T): T {
+  if (!memo.has(k)) memo.set(k, f());
+  return memo.get(k) as T;
+}
+
+export const asphalt = () =>
+  once('asphalt', () => {
+    const [c, x] = canvas(512, 512);
+    const r = rng(11);
+    x.fillStyle = '#3c3c3e';
+    x.fillRect(0, 0, 512, 512);
+    stains(x, 512, 512, 18, 0.16, r);
+    speckle(x, 512, 512, 15000, 0.16, r);
+    x.strokeStyle = 'rgba(8,8,8,.6)';
+    for (let i = 0; i < 7; i++) {
+      x.lineWidth = 0.7 + r();
+      x.beginPath();
+      let px = 60 + r() * 390, py = 60 + r() * 390;
+      x.moveTo(px, py);
+      for (let k = 0; k < 14; k++) x.lineTo((px += (r() - 0.5) * 34), (py += (r() - 0.4) * 24));
+      x.stroke();
+    }
+    x.fillStyle = 'rgba(22,22,23,.55)';
+    x.fillRect(300, 90, 120, 70);
+    return tex(c);
+  });
+
+export const wetness = () =>
+  once('wet', () => {
+    const [c, x] = canvas(256, 256);
+    const r = rng(5);
+    x.fillStyle = '#e0e0e0';
+    x.fillRect(0, 0, 256, 256);
+    stains(x, 256, 256, 16, 0.6, r);
+    return tex(c, false);
+  });
+
+export const paving = () =>
+  once('paving', () => {
+    const [c, x] = canvas(512, 512);
+    const r = rng(23);
+    x.fillStyle = '#77746d';
+    x.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 8; i++)
+      for (let j = 0; j < 8; j++) {
+        const v = 104 + r() * 26;
+        x.fillStyle = `rgb(${v + 4},${v},${v - 7})`;
+        x.fillRect(i * 64 + 1.5, j * 64 + 1.5, 61, 61);
+      }
+    stains(x, 512, 512, 14, 0.2, r);
+    speckle(x, 512, 512, 9000, 0.12, r);
+    return tex(c);
+  });
+
+export const concrete = () =>
+  once('concrete', () => {
+    const [c, x] = canvas(512, 512);
+    const r = rng(31);
+    x.fillStyle = '#85827b';
+    x.fillRect(0, 0, 512, 512);
+    stains(x, 512, 512, 24, 0.14, r);
+    speckle(x, 512, 512, 12000, 0.1, r);
+    x.strokeStyle = 'rgba(0,0,0,.28)';
+    x.lineWidth = 2;
+    for (let i = 0; i <= 512; i += 256) {
+      x.strokeRect(i, -4, 256, 600);
+      x.strokeRect(-4, i, 600, 256);
+    }
+    return tex(c);
+  });
+
+export const tiles = () =>
+  once('tiles', () => {
+    const [c, x] = canvas(256, 256);
+    const r = rng(41);
+    x.fillStyle = '#d5e4e4';
+    x.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 8; i++)
+      for (let j = 0; j < 8; j++) {
+        const l = 38 + r() * 14;
+        x.fillStyle = `hsl(${188 + r() * 10},55%,${l}%)`;
+        x.fillRect(i * 32 + 1, j * 32 + 1, 30, 30);
+      }
+    return tex(c);
+  });
+
+export const waterNormal = () =>
+  once('water', () => {
+    const N = 256;
+    const [c, x] = canvas(N, N);
+    const r = rng(7);
+    const waves = Array.from({ length: 22 }, () => {
+      const kx = Math.round((r() - 0.5) * 18), ky = Math.round((r() - 0.5) * 18);
+      return { kx, ky, p: r() * 6.28, a: 1 / (1 + Math.hypot(kx, ky)) };
+    });
+    const im = x.createImageData(N, N);
+    for (let j = 0; j < N; j++)
+      for (let i = 0; i < N; i++) {
+        let dx = 0, dy = 0;
+        for (const w of waves) {
+          const s = Math.cos(((w.kx * i + w.ky * j) / N) * 6.2832 + w.p) * w.a;
+          dx += s * w.kx;
+          dy += s * w.ky;
+        }
+        const nx = -dx * 0.16, ny = -dy * 0.16, l = Math.hypot(nx, ny, 1);
+        const o = (j * N + i) * 4;
+        im.data[o] = (nx / l) * 127 + 128;
+        im.data[o + 1] = (ny / l) * 127 + 128;
+        im.data[o + 2] = (1 / l) * 127 + 128;
+        im.data[o + 3] = 255;
+      }
+    x.putImageData(im, 0, 0);
+    return tex(c, false);
+  });
+
+export interface Facade {
+  map: THREE.Texture;
+  glow: THREE.Texture;
+  rough: number;
+}
+/** Una texture copre 8 campate x 8 piani (24 x 25.6 m). */
+export const facades = () =>
+  once('facades', () => {
+    const styles = [
+      { wall: '#7d4a38', kind: 'brick', frame: '#c9bda6' },
+      { wall: '#b08a5a', kind: 'plaster', frame: '#5d4630' },
+      { wall: '#8c8980', kind: 'concrete', frame: '#3e3f42' },
+      { wall: '#a8604a', kind: 'plaster', frame: '#49624f' },
+      { wall: '#2e353b', kind: 'glass', frame: '#1b1f23' },
+      { wall: '#a9a28c', kind: 'plaster', frame: '#3f5668' },
+    ];
+    return styles.map((st, si): Facade => {
+      const S = 1024, B = 128;
+      const [c, x] = canvas(S, S);
+      const [g, y] = canvas(S, S);
+      const r = rng(100 + si);
+      x.fillStyle = st.wall;
+      x.fillRect(0, 0, S, S);
+      y.fillStyle = '#000';
+      y.fillRect(0, 0, S, S);
+      if (st.kind === 'brick')
+        for (let j = 0; j < 128; j++)
+          for (let i = 0; i < 43; i++) {
+            const v = r();
+            x.fillStyle = `rgba(${v > 0.5 ? '255,200,170' : '20,5,0'},${Math.abs(v - 0.5) * 0.4})`;
+            x.fillRect(i * 24 + (j % 2) * 12, j * 8, 22.5, 6.6);
+          }
+      stains(x, S, S, 34, 0.13, r);
+      speckle(x, S, S, 14000, 0.08, r);
+      const glass = st.kind === 'glass';
+      for (let j = 0; j < 8; j++) {
+        if (!glass) {
+          x.fillStyle = 'rgba(0,0,0,.22)';
+          x.fillRect(0, j * B + B - 5, S, 5);
+          x.fillStyle = 'rgba(255,255,255,.12)';
+          x.fillRect(0, j * B + B - 9, S, 4);
+        }
+        for (let i = 0; i < 8; i++) {
+          const ww = glass ? 118 : 56, wh = glass ? 100 : 78;
+          const wx = i * B + (B - ww) / 2, wy = j * B + (glass ? 12 : 22);
+          x.fillStyle = st.frame;
+          x.fillRect(wx - 6, wy - 6, ww + 12, wh + 12);
+          const gr = x.createLinearGradient(wx, wy, wx + ww * 0.6, wy + wh);
+          const k = r() * 14;
+          gr.addColorStop(0, `rgb(${70 + k},${82 + k},${92 + k})`);
+          gr.addColorStop(0.5, `rgb(${30 + k},${36 + k},${44 + k})`);
+          gr.addColorStop(1, `rgb(${15 + k},${19 + k},${24 + k})`);
+          x.fillStyle = gr;
+          x.fillRect(wx, wy, ww, wh);
+          const lit = r() < (glass ? 0.32 : 0.26);
+          if (lit) {
+            const warm = r() < 0.8;
+            y.fillStyle = warm ? `hsl(${30 + r() * 14},85%,${40 + r() * 24}%)` : `hsl(200,45%,${45 + r() * 18}%)`;
+            y.fillRect(wx, wy, ww, wh);
+            y.fillStyle = 'rgba(0,0,0,.5)';
+            if (r() < 0.6) y.fillRect(wx, wy, ww * (0.2 + r() * 0.3), wh);
+            y.fillRect(wx, wy + wh * 0.72, ww * r(), wh * 0.28);
+          } else if (r() < 0.45) {
+            x.fillStyle = 'rgba(196,184,160,.4)';
+            x.fillRect(wx, wy, ww, wh * (0.2 + r() * 0.6));
+          }
+          x.fillStyle = st.frame;
+          x.fillRect(wx + ww / 2 - 2, wy, 4, wh);
+          y.fillStyle = '#000';
+          y.fillRect(wx + ww / 2 - 2, wy, 4, wh);
+          if (!glass) {
+            x.fillRect(wx, wy + wh * 0.42, ww, 3);
+            // persiane mediterranee
+            if (st.kind === 'plaster' && r() < 0.8) {
+              for (const sx of [wx - 28, wx + ww + 4]) {
+                x.fillStyle = st.frame;
+                x.fillRect(sx, wy - 2, 24, wh + 4);
+                x.fillStyle = 'rgba(0,0,0,.3)';
+                for (let q = 0; q < wh; q += 7) x.fillRect(sx + 3, wy + q, 18, 3);
+              }
+            }
+            x.fillStyle = 'rgba(225,216,200,.6)';
+            x.fillRect(wx - 10, wy + wh + 6, ww + 20, 6);
+            const d = x.createLinearGradient(0, wy + wh + 12, 0, wy + wh + 44);
+            d.addColorStop(0, 'rgba(0,0,0,.34)');
+            d.addColorStop(1, 'rgba(0,0,0,0)');
+            x.fillStyle = d;
+            x.fillRect(wx - 8, wy + wh + 12, ww + 16, 30);
+          }
+        }
+      }
+      return { map: tex(c), glow: tex(g), rough: glass ? 0.25 : 0.88 };
+    });
+  });
+
+export const SIGNS = [
+  ['BAR LEONESE', '#ffb347', '#23120a'], ['FARMACIA', '#4dffa0', '#07190f'], ['PANIFICIO', '#ffd9a0', '#2a1608'],
+  ['HOTEL PORTO', '#ff5a4d', '#1d0808'], ['CINEMA AURORA', '#ffe45e', '#251a05'], ['OFFICINA LEO', '#8fd0ff', '#0a1420'],
+  ['TABACCHI', '#ffffff', '#0c2748'], ['ALIMENTARI', '#c6ff7a', '#122008'], ['TRATTORIA', '#ff9b6b', '#240f07'],
+  ['LAVANDERIA', '#9cf1ff', '#08202a'], ['LIBRERIA', '#e7c9ff', '#1a0c26'], ['PIZZERIA', '#ff7a5a', '#260b05'],
+];
+export const signAtlas = () =>
+  once('signs', () => {
+    const [c, x] = canvas(1024, 128 * SIGNS.length);
+    SIGNS.forEach(([t, f, b], i) => {
+      x.fillStyle = b;
+      x.fillRect(0, i * 128, 1024, 128);
+      x.strokeStyle = f;
+      x.lineWidth = 5;
+      x.strokeRect(12, i * 128 + 12, 1000, 104);
+      x.font = '700 82px "Arial Narrow", Impact, sans-serif';
+      x.textAlign = 'center';
+      x.textBaseline = 'middle';
+      x.fillStyle = f;
+      x.fillText(t, 512, i * 128 + 68, 940);
+    });
+    return tex(c, true, false);
+  });
+
+export function textTexture(lines: string[], fg: string, bg: string, w = 1024, h = 256) {
+  const [c, x] = canvas(w, h);
+  x.fillStyle = bg;
+  x.fillRect(0, 0, w, h);
+  const s = (h / lines.length) * 0.66;
+  x.fillStyle = fg;
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  lines.forEach((l, i) => {
+    x.font = `800 ${s}px "Arial Narrow", Impact, sans-serif`;
+    x.fillText(l, w / 2, ((i + 0.54) * h) / lines.length, w * 0.92);
+  });
+  return tex(c, true, false);
+}
+
+export const softDisc = () =>
+  once('disc', () => {
+    const [c, x] = canvas(128, 128);
+    const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.35, 'rgba(255,255,255,.45)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g;
+    x.fillRect(0, 0, 128, 128);
+    return tex(c, true, false);
+  });
+
+export const helipadTex = () =>
+  once('pad', () => {
+    const [c, x] = canvas(512, 512);
+    x.fillStyle = '#4a4c4e';
+    x.fillRect(0, 0, 512, 512);
+    stains(x, 512, 512, 14, 0.2, rng(3));
+    x.strokeStyle = '#e8c545';
+    x.lineWidth = 16;
+    x.beginPath();
+    x.arc(256, 256, 205, 0, 7);
+    x.stroke();
+    x.fillStyle = '#eee';
+    x.font = '800 300px Arial';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillText('H', 256, 272);
+    return tex(c, true, false);
+  });

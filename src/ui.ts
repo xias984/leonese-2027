@@ -1,0 +1,546 @@
+﻿import type { Game } from './game';
+import type { Actor } from './actors';
+import { Soldier, Struct } from './actors';
+import { MISSIONS } from './missions';
+import { COUNTRIES, type Country, type Continent } from './countries';
+import { CONTINENTS, progress, WorldMap } from './worldmap';
+import { CONTINENT_BONUS, MAX_LEVEL, save, STATS, W, WEAPONS, type Stat, type WeaponId } from './weapons';
+import { clamp, euro } from './util';
+import { sfx } from './audio';
+
+const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector(s) as T;
+const KEYS: [string, string][] = [
+  ['W A S D', 'Muoviti'], ['Mouse', 'Guarda e mira'], ['Click sinistro', 'Spara'], ['Click destro', 'Mira di precisione'],
+  ['Shift', 'Corri'], ['Spazio', 'Salta'], ['C', 'Accovacciati dietro le coperture'], ['R', 'Ricarica'],
+  ['F', 'Torcia tattica'], ['1 – 6 / rotella', 'Cambia arma'], ['G', 'Sali o scendi dall\'elicottero'], ['B', 'Armeria'],
+  ['M', 'Mappa mondo'], ['Esc', 'Pausa'],
+];
+const KEYS_H: [string, string][] = [
+  ['W A S D', 'Avanti, indietro, laterale'], ['E / Q', 'Sali / scendi di quota'], ['Mouse', 'Direzione e mira'],
+  ['Click sinistro', 'Mitragliatrice'], ['Click destro', 'Razzi'], ['Shift', 'Spinta extra'],
+];
+const keysHtml = (k: [string, string][]) => `<dl class="keys">${k.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
+
+type Overlay = '' | 'pausa' | 'armeria' | 'mappa' | 'fine';
+
+export class UI {
+  private root = document.getElementById('ui')!;
+  private screen: HTMLElement;
+  private hudEl: HTMLElement;
+  private overlay: Overlay = '';
+  private radar!: CanvasRenderingContext2D;
+  private bossA: Actor | null = null;
+  private hm = 0;
+  private sayT = 0;
+  private toastT = 0;
+  private bannerT = 0;
+  private titleT = 0;
+  private moneyShown = save.d.money;
+  private cache = new Map<string, string>();
+  private wm: WorldMap | null = null;
+  private menuPage: () => void = () => this.menu();
+  private busy = false;
+
+  constructor(private g: Game) {
+    this.root.innerHTML = `
+      <div id="hud" hidden>
+        <div class="tl"><div class="goal"><b id="goal"></b><span id="goalsub"></span></div></div>
+        <div class="tr"><div id="money"></div><div id="feed"></div>
+          <div class="wpn"><span id="wname"></span><b id="ammo"></b></div>
+          <div class="hbtns"><button data-act="armeria"><kbd>B</kbd> Armeria</button><button data-act="mappa"><kbd>M</kbd> Mappa Mondo</button></div>
+        </div>
+        <div class="bl"><canvas id="radar" width="420" height="420"></canvas><div id="place"></div></div>
+        <div id="boss" hidden><span></span><i><em></em></i></div>
+        <div id="cross"><i></i><i></i><i></i><i></i><u></u></div>
+        <div id="hit"></div><div id="hurt"></div>
+        <div id="say"></div><div id="toast"></div>
+        <div id="banner"></div><div id="title"></div>
+        <div id="heli" hidden></div>
+        <div id="relock" hidden>Clicca per riprendere il controllo del mouse</div>
+      </div>
+      <div id="cine" hidden><div class="bar"></div><div class="card"></div><div class="bar"><span>Spazio o click: avanti</span><span>Esc: salta la scena</span></div></div>
+      <div id="screen"></div>
+      <div id="load" hidden><b>LEONESE 2027</b><span>Caricamento…</span></div>`;
+    this.screen = $('#screen');
+    this.hudEl = $('#hud');
+    this.radar = $<HTMLCanvasElement>('#radar').getContext('2d')!;
+    this.root.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+      if (!b || b.hasAttribute('disabled')) return;
+      sfx.init();
+      this.act(b.dataset.act!, b.dataset.v ?? '');
+    });
+    this.root.addEventListener('input', (e) => { if ((e.target as HTMLElement).id === 'cerca') this.list(); });
+    addEventListener('pointerdown', () => sfx.init());
+  }
+
+  // ---------- azioni ----------
+  private act(a: string, v: string) {
+    const g = this.g;
+    sfx.click();
+    switch (a) {
+      case 'nuova': save.reset(); g.playIntro(); break;
+      case 'nuova?':
+        if (save.d.done.length || save.d.conquered.length || save.d.owned.length > 2) this.confirmNew();
+        else this.act('nuova', '');
+        break;
+      case 'missioni': this.missions(); break;
+      case 'guida': this.guide(); break;
+      case 'menu': this.menu(); break;
+      case 'missione': g.start({ type: 'mission', n: +v }); break;
+      case 'aperto': g.start({ type: 'open' }); break;
+      case 'esci': this.overlay = ''; g.toMenu(); break;
+      case 'riprendi': this.close(); break;
+      case 'riprova': this.overlay = ''; g.restart(); break;
+      case 'daccapo': this.overlay = ''; g.checkpoint = 0; g.restart(); break;
+      case 'armeria': this.armory(); break;
+      case 'mappa': this.world(); break;
+      case 'chiudi': this.close(); break;
+      case 'suono': sfx.setOn(!save.d.sound); this.refreshOpts(); break;
+      case 'qualita':
+        save.d.quality = save.d.quality === 'alta' ? 'bassa' : 'alta';
+        save.write();
+        g.stage.quality(save.d.quality);
+        this.refreshOpts();
+        break;
+      case 'compra': if (save.buy(v as WeaponId)) { sfx.fanfare(); g.player.equip(v as WeaponId); } else sfx.deny(); this.armory(); break;
+      case 'migliora': {
+        const [w, s] = v.split(':') as [WeaponId, Stat];
+        if (save.upgrade(w, s)) { sfx.cash(); if (s === 'caricatore') g.player.ammo[w] = save.mag(w); } else sfx.deny();
+        this.armory();
+        break;
+      }
+      case 'paese': this.wm?.select(COUNTRIES.find((c) => c.id === v) ?? null); break;
+      case 'leonese': this.wm?.focusLeonese(); break;
+      case 'mondo': this.wm?.home(); break;
+      case 'assalto': {
+        const c = this.wm?.selected;
+        if (c && this.canConquer()) { this.overlay = ''; g.start({ type: 'conquest', c }); }
+        break;
+      }
+      case 'invia': this.auto(); break;
+    }
+  }
+  private set(html: string, cls: string) {
+    if (!cls.includes('world')) { this.wm?.destroy(); this.wm = null; }
+    this.screen.className = cls;
+    this.screen.innerHTML = html;
+  }
+  hideAll() {
+    this.set('', '');
+    this.overlay = '';
+    this.hud(false);
+  }
+  loading(b: boolean) {
+    $('#load').hidden = !b;
+  }
+  private refreshOpts() {
+    this.screen.querySelectorAll<HTMLElement>('[data-act="suono"]').forEach((e) => (e.textContent = `Audio: ${save.d.sound ? 'acceso' : 'spento'}`));
+    this.screen.querySelectorAll<HTMLElement>('[data-act="qualita"]').forEach((e) => (e.textContent = `Grafica: ${save.d.quality}`));
+  }
+  private opts() {
+    return `<div class="opts"><button data-act="suono">Audio: ${save.d.sound ? 'acceso' : 'spento'}</button><button data-act="qualita">Grafica: ${save.d.quality}</button></div>`;
+  }
+
+  // ---------- menu ----------
+  menu() {
+    this.overlay = '';
+    this.menuPage = () => this.menu();
+    this.hud(false);
+    const next = [0, 1, 2, 3, 4].find((n) => !save.d.done.includes(n));
+    const started = save.d.done.length > 0;
+    this.set(`
+      <div class="home">
+        <h1>LEONESE<b>2027</b></h1>
+        <nav>
+          ${started && next !== undefined ? `<button data-act="missione" data-v="${next}">Continua <small>Missione ${next + 1}: ${MISSIONS[next].title}</small></button>` : ''}
+          <button data-act="nuova?">Nuova Campagna</button>
+          <button data-act="missioni">Selezione Missione</button>
+          <button data-act="aperto">Mondo Aperto ${save.d.open ? '<small>Leonese è tua</small>' : ''}</button>
+          <button data-act="mappa">Mappa Mondo <small>${progress().done} / 195 paesi</small></button>
+          <button data-act="armeria">Armeria <small>${euro(save.d.money)}</small></button>
+          <button data-act="guida">Guida Comandi</button>
+        </nav>
+        ${this.opts()}
+      </div>`, 'menu');
+  }
+  private confirmNew() {
+    this.set(`<div class="dialog"><h2>Ricominciare da zero?</h2><p>La nuova campagna cancella soldi, armi, missioni completate e paesi conquistati.</p>
+      <div class="row"><button class="go" data-act="nuova">Ricomincia</button><button data-act="menu">Annulla</button></div></div>`, 'modal');
+  }
+  private missions() {
+    this.menuPage = () => this.missions();
+    this.set(`<div class="page"><header><h2>Selezione Missione</h2><button data-act="menu">Indietro</button></header>
+      <ol class="mis">${MISSIONS.map((m, i) => `<li><button data-act="missione" data-v="${i}"><i>${i + 1}</i><span><b>${m.title}</b>${m.short}</span><em>${save.d.done.includes(i) ? 'Completata' : euro(m.reward)}</em></button></li>`).join('')}
+      <li><button data-act="aperto"><i>∞</i><span><b>Mondo Aperto</b>Esplora Leonese a piedi o in elicottero, tra pattuglie e operazioni.</span><em>${save.d.open ? 'Sbloccato' : 'Accesso di prova'}</em></button></li></ol></div>`, 'menu');
+  }
+  private guide() {
+    this.set(`<div class="page"><header><h2>Guida Comandi</h2><button data-act="menu">Indietro</button></header>
+      <div class="cols"><section><h3>A piedi</h3>${keysHtml(KEYS)}</section><section><h3>In elicottero</h3>${keysHtml(KEYS_H)}
+      <h3>Consigli</h3><p>La salute si ricarica se resti al riparo per qualche secondo. I colpi alla testa fanno più danni. Vicino a una piscina, guarda sempre l'acqua.</p></section></div></div>`, 'menu');
+  }
+
+  // ---------- sovrapposizioni ----------
+  private open(o: Overlay) {
+    this.overlay = o;
+    if (this.g.mode === 'play' && !this.g.paused) this.g.setPaused(true);
+  }
+  private close() {
+    if (this.busy) return;
+    this.overlay = '';
+    if (this.g.mode === 'play') { this.set('', ''); this.g.setPaused(false); }
+    else if (this.g.mode === 'end') this.victory();
+    else this.menuPage();
+  }
+  pause() {
+    if (this.overlay) return;
+    this.open('pausa');
+    const s = this.g.session;
+    const t = s?.type === 'mission' ? MISSIONS[s.n].title : s?.type === 'conquest' ? s.c.name : 'Leonese, mondo aperto';
+    this.set(`<div class="dialog wide"><h2>Pausa</h2><p>${t}</p>
+      <div class="row"><button class="go" data-act="riprendi">Riprendi</button>${s?.type === 'open' ? '' : '<button data-act="riprova">Riparti dal checkpoint</button>'}<button data-act="armeria">Armeria</button><button data-act="mappa">Mappa Mondo</button><button data-act="esci">Menu principale</button></div>
+      ${this.opts()}${keysHtml(this.g.player.vehicle ? KEYS_H : KEYS)}</div>`, 'modal');
+  }
+  defeat() {
+    this.overlay = 'fine';
+    const s = this.g.session!;
+    this.set(`<div class="dialog end bad"><h2>Abbattuto</h2><p>${s.type === 'open' ? 'La banda ti ha riportato in piazza.' : 'Leonardo si rialza sempre. Riparti dall\'ultimo checkpoint.'}</p>
+      <p class="sum">Guadagno conservato: <b>${euro(this.g.earned)}</b></p>
+      <div class="row"><button class="go" data-act="riprova">Riprova</button>${this.g.checkpoint ? '<button data-act="daccapo">Dall\'inizio</button>' : ''}<button data-act="armeria">Armeria</button><button data-act="esci">Menu principale</button></div></div>`, 'modal');
+  }
+  victory() {
+    if (this.g.player.dead) { this.defeat(); return; }
+    this.overlay = 'fine';
+    const s = this.g.session!;
+    let h = 'Missione completata', p = '', b = '';
+    if (s.type === 'mission') {
+      p = MISSIONS[s.n].title;
+      if (s.n < 4) b = `<button class="go" data-act="missione" data-v="${s.n + 1}">Missione ${s.n + 2}: ${MISSIONS[s.n + 1].title}</button>`;
+      else { h = 'Leonese è tua'; p = 'Il Mondo Aperto è sbloccato. Da qui comincia la conquista del pianeta.'; b = '<button class="go" data-act="aperto">Entra nel Mondo Aperto</button><button data-act="mappa">Mappa Mondo</button>'; }
+    } else if (s.type === 'conquest') {
+      const t = progress(), k = progress(s.c.continent);
+      h = `${s.c.name} conquistato`;
+      p = t.done === t.tot ? 'Tutti i 195 paesi sono tuoi. Il sogno del 1996 è realtà: hai conquistato il pianeta!' : `Paesi: ${t.done} / 195 · ${s.c.continent}: ${k.done} / ${k.tot}`;
+      if (k.done === k.tot) p += ` Continente completo: bonus ${euro(CONTINENT_BONUS)}.`;
+      b = '<button class="go" data-act="mappa">Prossima conquista</button><button data-act="aperto">Torna a Leonese</button>';
+    }
+    this.set(`<div class="dialog end"><h2>${h}</h2><p>${p}</p>
+      <p class="sum">Nemici sconfitti: <b>${this.g.kills}</b> · Guadagno: <b>${euro(this.g.earned)}</b></p>
+      <div class="row">${b}<button data-act="armeria">Armeria</button><button data-act="esci">Menu principale</button></div></div>`, 'modal');
+  }
+
+  // ---------- armeria ----------
+  armory() {
+    const scroll = $('.arms', this.screen)?.scrollTop ?? 0;
+    this.open('armeria');
+    const lab: Record<Stat, (w: WeaponId) => string> = {
+      danno: (w) => save.dmg(w).toFixed(0), cadenza: (w) => `${save.rate(w).toFixed(1)}/s`, caricatore: (w) => `${save.mag(w)}`,
+    };
+    const nm: Record<Stat, string> = { danno: 'Danno', cadenza: 'Cadenza di fuoco', caricatore: 'Caricatore' };
+    const card = (id: WeaponId, i: number) => {
+      const w = W[id], own = save.d.owned.includes(id);
+      return `<article class="${own ? 'own' : ''}"><h3>${w.name}</h3><kbd>${i + 1}</kbd><p>${w.desc}</p>${STATS.map((s) => {
+        const l = save.level(id, s), c = save.upCost(id, s), max = l >= MAX_LEVEL;
+        return `<div class="stat"><span>${nm[s]}</span><b>${lab[s](id)}</b><i>${'<u class="on"></u>'.repeat(l)}${'<u></u>'.repeat(MAX_LEVEL - l)}</i>${own ? `<button data-act="migliora" data-v="${id}:${s}" ${max || save.d.money < c ? 'disabled' : ''}>${max ? 'Massimo' : euro(c)}</button>` : ''}</div>`;
+      }).join('')}${own ? '' : `<button class="go" data-act="compra" data-v="${id}" ${save.d.money < w.cost ? 'disabled' : ''}>${w.exp ? 'Inventa' : 'Acquista'} · ${euro(w.cost)}</button>`}</article>`;
+    };
+    this.set(`<div class="page full"><header><h2>Armeria</h2><div class="cash">${euro(save.d.money)}</div><button data-act="chiudi">Chiudi</button></header>
+      <div class="arms"><h4>Arsenale della banda</h4><div class="grid">${WEAPONS.map((w, i) => (w.exp ? '' : card(w.id, i))).join('')}</div>
+      <h4>Laboratorio: armi sperimentali</h4><div class="grid">${WEAPONS.map((w, i) => (w.exp ? card(w.id, i) : '')).join('')}</div></div></div>`, 'menu solid');
+    $('.arms', this.screen).scrollTop = scroll;
+  }
+
+  // ---------- mappa mondo ----------
+  private canConquer() {
+    const s = this.g.session;
+    return this.g.mode !== 'play' || s?.type === 'open';
+  }
+  world() {
+    this.open('mappa');
+    this.wm?.destroy();
+    this.set(`<div class="wm"><aside><header><h2>Conquista Mondiale</h2></header><div id="tot"></div><div id="cont"></div>
+      <input id="cerca" type="search" placeholder="Cerca un paese" autocomplete="off" aria-label="Cerca un paese"><div id="lista"></div></aside>
+      <main><canvas></canvas><div class="maptools"><button data-act="leonese">Leonese</button><button data-act="mondo">Tutto il mondo</button><button data-act="chiudi">Chiudi</button></div><div id="paese"></div></main></div>`, 'world solid');
+    this.wm = new WorldMap($<HTMLCanvasElement>('canvas', this.screen), () => this.country());
+    this.wm.ready.catch(() => this.toast('Mappa non disponibile: usa l\'elenco dei paesi'));
+    this.list();
+    this.country();
+  }
+  private list() {
+    const q = $<HTMLInputElement>('#cerca').value.trim().toLowerCase();
+    const t = progress();
+    $('#tot').innerHTML = `<b>${t.done} / ${t.tot}</b><span>paesi conquistati, più Leonese</span>`;
+    $('#cont').innerHTML = CONTINENTS.map((c) => { const p = progress(c); return `<div><span>${c}</span><i><em style="width:${(p.done / p.tot) * 100}%"></em></i><b>${p.done}/${p.tot}</b></div>`; }).join('');
+    const openSet = new Set([...document.querySelectorAll<HTMLDetailsElement>('#lista details[open]')].map((d) => d.dataset.k));
+    const block = (c: Continent) => {
+      const all = COUNTRIES.filter((k) => k.continent === c && (!q || k.name.toLowerCase().includes(q) || k.region.toLowerCase().includes(q)));
+      if (!all.length) return '';
+      const regs = [...new Set(all.map((k) => k.region))];
+      return `<details data-k="${c}" ${q || openSet.has(c) ? 'open' : ''}><summary>${c}</summary>${regs.map((r) => `<h5>${r}</h5>${all.filter((k) => k.region === r).map((k) => {
+        const own = save.d.conquered.includes(k.id);
+        return `<button data-act="paese" data-v="${k.id}" class="${own ? 'own' : ''}"><span>${k.name}</span><small>${own ? 'Conquistato' : `Difesa ${k.defense}`}</small></button>`;
+      }).join('')}`).join('')}</details>`;
+    };
+    $('#lista').innerHTML = CONTINENTS.map(block).join('') || '<p>Nessun paese trovato.</p>';
+  }
+  private odds(c: Country) {
+    return clamp((save.power() / c.defense - 0.5) * 1.0, 0.03, 0.97);
+  }
+  private country() {
+    const el = $('#paese'), c = this.wm?.selected;
+    if (!el) return;
+    if (!c) {
+      el.innerHTML = `<h3>Leonese</h3><p>La tua base nel Mediterraneo, al posto della Corsica. Scegli un paese sulla mappa o nell'elenco.</p><p>Forza della banda: <b>${save.power()}</b></p>`;
+      return;
+    }
+    const own = save.d.conquered.includes(c.id), can = this.canConquer(), cost = Math.round(c.reward * 0.1), p = this.odds(c);
+    el.innerHTML = `<h3>${c.name}</h3><p>${c.region}, ${c.continent}</p>
+      <table><tr><td>Difesa</td><td>${c.defense}</td></tr><tr><td>Forza della banda</td><td>${save.power()}</td></tr><tr><td>Ricompensa</td><td>${euro(c.reward)}</td></tr></table>
+      ${own ? '<p class="ok">Territorio conquistato</p>' : can ? `
+        <button class="go" data-act="assalto">Guida l'assalto in 3D · ${euro(c.reward)}</button>
+        <button data-act="invia" ${save.d.money < cost ? 'disabled' : ''}>Manda la banda · probabilità ${Math.round(p * 100)}%</button>
+        <small>Mandare la banda costa ${euro(cost)} e rende metà ricompensa. Armi potenziate e inventate aumentano la forza.</small>` : '<p class="ok">Finisci o abbandona la missione in corso per lanciare una conquista.</p>'}`;
+  }
+  private auto() {
+    const c = this.wm?.selected;
+    if (!c || this.busy || !this.canConquer() || save.d.conquered.includes(c.id)) return;
+    const cost = Math.round(c.reward * 0.1);
+    if (save.d.money < cost) { sfx.deny(); return; }
+    this.busy = true;
+    const win = Math.random() < this.odds(c);
+    save.earn(-cost);
+    const exp = save.d.owned.filter((w) => W[w].exp).map((w) => W[w].name);
+    $('#paese').innerHTML = `<h3>${c.name}</h3><p>Battaglia in corso${exp.length ? `: la banda usa ${exp.join(', ')}` : ''}…</p><div class="battle"><em class="a"></em><em class="d"></em></div>`;
+    const boom = setInterval(() => sfx.boom(30), 420);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const a = $('.battle .a'), d = $('.battle .d');
+      if (a && d) { a.style.width = win ? '100%' : '12%'; d.style.width = win ? '0%' : '88%'; }
+    }));
+    setTimeout(() => {
+      clearInterval(boom);
+      this.busy = false;
+      let msg = `Attacco respinto: persi ${euro(cost)}. Potenzia le armi e riprova.`;
+      if (win) {
+        const r = Math.round(c.reward / 2);
+        save.earn(r);
+        const full = save.conquer(c.id);
+        msg = `${c.name} è tuo: +${euro(r)}` + (full ? ` · ${full} completa: +${euro(CONTINENT_BONUS)}` : '');
+        if (progress().done === 195) msg = 'Hai conquistato tutti i 195 paesi: il pianeta è tuo!';
+        sfx.fanfare();
+      } else sfx.fail();
+      if (!this.wm) return;
+      this.list();
+      this.country();
+      this.wm.draw();
+      $('#paese').insertAdjacentHTML('afterbegin', `<p class="${win ? 'win' : 'lose'}">${msg}</p>`);
+    }, 2300);
+  }
+
+  // ---------- scena introduttiva ----------
+  cinema(on: boolean) {
+    $('#cine').hidden = !on;
+  }
+  card(year: string, age: string, text: string, i: number, n: number) {
+    $('#cine .card').innerHTML = `<h2>${year}</h2><h3>${age}</h3><p>${text}</p><div>${Array.from({ length: n }, (_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>`;
+  }
+
+  // ---------- HUD ----------
+  hud(on: boolean) {
+    this.hudEl.hidden = !on;
+    this.moneyShown = save.d.money;
+  }
+  resetHud() {
+    this.boss(null);
+    this.cache.clear();
+    for (const i of ['say', 'toast', 'banner', 'title', 'feed']) { const e = $('#' + i); e.innerHTML = ''; if (i !== 'feed') e.className = ''; }
+    this.goal('', '');
+  }
+  private put(id: string, v: string) {
+    if (this.cache.get(id) === v) return;
+    this.cache.set(id, v);
+    $('#' + id).textContent = v;
+  }
+  goal(t: string, sub: string) {
+    this.put('goal', t);
+    this.put('goalsub', sub);
+  }
+  place(t: string) {
+    this.put('place', t);
+  }
+  say(who: string, t: string, dur = 4) {
+    $('#say').innerHTML = `<b>${who}</b>${t}`;
+    $('#say').className = 'on';
+    this.sayT = dur;
+  }
+  toast(t: string, dur = 3) {
+    $('#toast').textContent = t;
+    $('#toast').className = 'on';
+    this.toastT = dur;
+  }
+  banner(t: string, sub = '') {
+    const e = $('#banner');
+    e.innerHTML = `<b>${t}</b>${sub ? `<span>${sub}</span>` : ''}`;
+    e.className = '';
+    void e.offsetWidth;
+    e.className = 'on';
+    this.bannerT = 2.8;
+  }
+  title(a: string, b: string) {
+    $('#title').innerHTML = `<span>${a}</span><b>${b}</b>`;
+    $('#title').className = 'on';
+    this.titleT = 3.6;
+  }
+  money(n: number, why: string) {
+    const d = document.createElement('div');
+    d.textContent = `+${euro(n)}  ${why}`;
+    const f = $('#feed');
+    f.prepend(d);
+    while (f.children.length > 4) f.lastElementChild!.remove();
+    setTimeout(() => d.remove(), 3200);
+  }
+  boss(a: Actor | null) {
+    this.bossA = a;
+    const e = $('#boss');
+    e.hidden = !a;
+    if (a) $('span', e).textContent = a.name;
+  }
+  hitMark(kill: boolean) {
+    this.hm = 0.16;
+    $('#hit').className = kill ? 'on kill' : 'on';
+    if (!kill) sfx.hit();
+  }
+  shielded() {
+    this.toast('Scudo attivo: colpi inutili!', 1.2);
+  }
+  hurtFrom(a: number) {
+    const d = document.createElement('i');
+    d.style.transform = `rotate(${(-a * 180) / Math.PI}deg)`;
+    const h = $('#hurt');
+    h.append(d);
+    while (h.children.length > 5) h.firstElementChild!.remove();
+    setTimeout(() => d.remove(), 900);
+  }
+  frame(dt: number) {
+    const g = this.g, i = g.input;
+    const typing = document.activeElement instanceof HTMLInputElement;
+    if (g.mode !== 'intro' && !this.busy && $('#load').hidden) {
+      if (i.hit('Escape')) {
+        if (this.overlay === 'armeria' || this.overlay === 'mappa' || this.overlay === 'pausa') this.close();
+        else if (g.mode === 'play' && !this.overlay) this.pause();
+        else if (g.mode === 'menu') this.menu();
+      }
+      if (!typing && i.hit('KeyB')) this.overlay === 'armeria' ? this.close() : this.armory();
+      else if (!typing && i.hit('KeyM')) this.overlay === 'mappa' ? this.close() : this.world();
+    }
+    if (this.hudEl.hidden) return;
+    const pl = g.player, v = pl.vehicle;
+    this.moneyShown += (save.d.money - this.moneyShown) * Math.min(1, dt * 8);
+    this.put('money', euro(this.moneyShown));
+    if (v) {
+      this.put('wname', 'Mitragliatrice · Razzi');
+      this.put('ammo', `${Math.floor(v.rockets)} / 8`);
+    } else {
+      this.put('wname', W[pl.weapon].name);
+      this.put('ammo', pl.reloadT > 0 ? 'Ricarica…' : `${pl.mag} / ${save.mag(pl.weapon)}`);
+    }
+    const he = $('#heli');
+    he.hidden = !v;
+    if (v) he.innerHTML = `<span>Quota <b>${Math.max(0, Math.round(v.altitude))} m</b></span><span>Velocità <b>${Math.round(Math.hypot(v.vel.x, v.vel.z) * 3.6)} km/h</b></span><span>Integrità <b>${Math.round((v.hp / v.maxHp) * 100)}%</b></span>`;
+    if (this.bossA) $('#boss em').style.width = `${(this.bossA.hp / this.bossA.maxHp) * 100}%`;
+    $('#boss').classList.toggle('shield', !!this.bossA?.invulnerable);
+    const gap = 7 + pl.bloom * 15 + (pl.aiming ? -3 : 0);
+    const cr = $('#cross');
+    cr.style.setProperty('--g', `${v ? 12 : gap}px`);
+    cr.style.opacity = g.mode === 'play' ? '1' : '0';
+    if ((this.hm -= dt) <= 0) $('#hit').className = '';
+    if ((this.sayT -= dt) <= 0) $('#say').className = '';
+    if ((this.toastT -= dt) <= 0) $('#toast').className = '';
+    if ((this.bannerT -= dt) <= 0) $('#banner').className = '';
+    if ((this.titleT -= dt) <= 0) $('#title').className = '';
+    $('#relock').hidden = i.locked || g.paused || g.mode !== 'play';
+    this.drawRadar();
+  }
+  private drawRadar() {
+    const g = this.g, x = this.radar, m = g.map, pl = g.player, C = 210, R = 178;
+    const k = (pl.vehicle ? 1.5 : 3.1) * (m.kind === 'piscina' ? 1.2 : 1);
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.clearRect(0, 0, 420, 420);
+    x.save();
+    x.beginPath();
+    x.arc(C, C, R, 0, 7);
+    x.fillStyle = '#17262d';
+    x.fill();
+    x.clip();
+    x.translate(C, C);
+    x.rotate(pl.yaw - Math.PI);
+    x.scale(k, k);
+    x.translate(-pl.pos.x, -pl.pos.z);
+    const s = m.mini.width / m.miniScale;
+    x.drawImage(m.mini, -s / 2, -s / 2, s, s);
+    x.restore();
+    const a = pl.yaw - Math.PI, ca = Math.cos(a), sa = Math.sin(a);
+    const put = (wx: number, wz: number, clampR: boolean): [number, number, boolean] => {
+      const dx = (wx - pl.pos.x) * k, dz = (wz - pl.pos.z) * k;
+      let px = dx * ca - dz * sa, py = dx * sa + dz * ca;
+      const l = Math.hypot(px, py), out = l > R - 10;
+      if (out && clampR) { px *= (R - 10) / l; py *= (R - 10) / l; }
+      return [C + px, C + py, out];
+    };
+    const dot = (p: [number, number, boolean], r: number, c: string) => { x.beginPath(); x.arc(p[0], p[1], r, 0, 7); x.fillStyle = c; x.fill(); x.lineWidth = 3; x.strokeStyle = 'rgba(0,0,0,.75)'; x.stroke(); };
+    for (const e of g.actors) {
+      if (e.dead || !e.blip) continue;
+      const p = put(e.pos.x, e.pos.z, e.boss || e instanceof Struct);
+      if (p[2] && !e.boss && !(e instanceof Struct)) continue;
+      dot(p, e.boss ? 12 : e instanceof Struct ? 10 : 7, e.team === 'a' ? '#58a7e8' : e instanceof Soldier && !e.alert ? '#e88b3a' : '#e0402c');
+    }
+    if (g.heli && !pl.vehicle && g.heli.m.root.visible) {
+      const p = put(g.heli.pos.x, g.heli.pos.z, true);
+      dot(p, 12, '#7ddc8a');
+      x.fillStyle = '#08130a';
+      x.font = '700 18px Arial';
+      x.textAlign = 'center';
+      x.fillText('H', p[0], p[1] + 6);
+    }
+    if (g.objective) {
+      const p = put(g.objective.x, g.objective.z, true);
+      x.save();
+      x.translate(p[0], p[1]);
+      x.rotate(Math.PI / 4);
+      x.fillStyle = '#ffc93c';
+      x.strokeStyle = '#000';
+      x.lineWidth = 3;
+      x.fillRect(-9, -9, 18, 18);
+      x.strokeRect(-9, -9, 18, 18);
+      x.restore();
+    }
+    // Leonardo e nord
+    x.beginPath();
+    x.moveTo(C, C - 15);
+    x.lineTo(C + 11, C + 11);
+    x.lineTo(C, C + 5);
+    x.lineTo(C - 11, C + 11);
+    x.closePath();
+    x.fillStyle = '#fff';
+    x.fill();
+    x.lineWidth = 3;
+    x.strokeStyle = '#000';
+    x.stroke();
+    const n: [number, number] = [C + sa * (R - 4), C - ca * (R - 4)];
+    x.beginPath(); x.arc(n[0], n[1], 15, 0, 7); x.fillStyle = '#0d0e0f'; x.fill();
+    x.fillStyle = '#fff'; x.font = '700 20px Arial'; x.textAlign = 'center'; x.fillText('N', n[0], n[1] + 7);
+    // archi di salute e corazza
+    const arc = (f: number, left: boolean, c: string) => {
+      const a0 = left ? Math.PI / 2 + 0.06 : Math.PI / 2 - 0.06, sp = (Math.PI - 0.12) * f;
+      x.lineWidth = 15;
+      x.strokeStyle = 'rgba(0,0,0,.6)';
+      x.beginPath(); x.arc(C, C, R + 14, left ? a0 : a0 - Math.PI + 0.12, left ? a0 + Math.PI - 0.12 : a0); x.stroke();
+      if (f <= 0) return;
+      x.lineWidth = 9;
+      x.strokeStyle = c;
+      x.beginPath(); x.arc(C, C, R + 14, left ? a0 : a0 - sp, left ? a0 + sp : a0); x.stroke();
+    };
+    const hp = pl.vehicle ? pl.vehicle.hp / pl.vehicle.maxHp : pl.hp / pl.maxHp;
+    arc(clamp(hp, 0, 1), true, hp < 0.3 ? '#e0402c' : '#6fae5a');
+    arc(clamp(pl.armor / 100, 0, 1), false, '#5b93c4');
+  }
+}

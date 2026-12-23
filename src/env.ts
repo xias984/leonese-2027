@@ -1,0 +1,236 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { rand, v3, type V3 } from './util';
+import { setLights, type GameMap } from './maps';
+
+export interface Env {
+  top: number; mid: number; hor: number; glow: number; cloud: number;
+  sun: [number, number, number]; sunC: number; sunI: number;
+  amb: number; fog: number; exp: number; lamps: number; win: number;
+  tint: [number, number, number]; sat: number; rain?: boolean;
+}
+export const ENVS: Record<string, Env> = {
+  tramonto: { top: 0x47505c, mid: 0x8f8580, hor: 0xcfa57c, glow: 0xffbc78, cloud: 0x575150, sun: [-0.8, 0.36, 0.5], sunC: 0xffb574, sunI: 3.2, amb: 0.85, fog: 0.0062, exp: 1.35, lamps: 0.7, win: 0.6, tint: [1.02, 1, 0.94], sat: 0.7 },
+  blackout: { top: 0x04070d, mid: 0x0a1119, hor: 0x141d26, glow: 0x26394a, cloud: 0x0a0f15, sun: [0.4, 0.7, -0.4], sunC: 0x7fa0c8, sunI: 0.35, amb: 1.6, fog: 0.024, exp: 1.9, lamps: 0, win: 0, tint: [0.92, 1, 1.08], sat: 0.7 },
+  volo: { top: 0x5b6c7e, mid: 0xb3947a, hor: 0xe3a869, glow: 0xffc27a, cloud: 0x7a6c66, sun: [0.75, 0.4, 0.55], sunC: 0xffc78c, sunI: 3.4, amb: 0.95, fog: 0.0026, exp: 1.3, lamps: 0.5, win: 0.45, tint: [1.02, 1, 0.94], sat: 0.76 },
+  piscina: { top: 0x232a44, mid: 0x7a4a56, hor: 0xd97a4c, glow: 0xff9a58, cloud: 0x3d3242, sun: [-0.6, 0.42, 0.6], sunC: 0xffa468, sunI: 2.4, amb: 0.8, fog: 0.0052, exp: 1.5, lamps: 1, win: 0.7, tint: [1.0, 1, 0.99], sat: 0.8 },
+  assalto: { top: 0x22272c, mid: 0x4b4442, hor: 0x8c5a3e, glow: 0xb8643a, cloud: 0x23262a, sun: [0.7, 0.4, 0.3], sunC: 0xe09a70, sunI: 1.7, amb: 0.75, fog: 0.0095, exp: 1.6, lamps: 1, win: 0.6, tint: [1.0, 1, 0.97], sat: 0.66, rain: true },
+  aperto: { top: 0x69747c, mid: 0x9c9d96, hor: 0xc4b49a, glow: 0xe8cfa2, cloud: 0x7c8084, sun: [0.55, 0.7, 0.4], sunC: 0xfff0d6, sunI: 2.5, amb: 0.95, fog: 0.0048, exp: 0.92, lamps: 0.25, win: 0.35, tint: [1.01, 1.0, 0.94], sat: 0.78 },
+  Europa: { top: 0x596672, mid: 0x8d949a, hor: 0xb4b5b0, glow: 0xd8d8cc, cloud: 0x60676d, sun: [0.5, 0.6, 0.5], sunC: 0xe9eef2, sunI: 1.9, amb: 1, fog: 0.008, exp: 0.95, lamps: 0.6, win: 0.5, tint: [0.96, 1, 1.05], sat: 0.7, rain: true },
+  Africa: { top: 0x8a8264, mid: 0xc9a266, hor: 0xe8bd7a, glow: 0xffe0a0, cloud: 0xb29a72, sun: [0.3, 0.85, 0.3], sunC: 0xffe6b8, sunI: 3.8, amb: 1, fog: 0.0095, exp: 0.85, lamps: 0, win: 0.05, tint: [1.1, 1, 0.8], sat: 0.85 },
+  Asia: { top: 0x2b2340, mid: 0x6a3d62, hor: 0xc7605c, glow: 0xff8a6a, cloud: 0x3a2b45, sun: [-0.7, 0.36, 0.4], sunC: 0xff9a80, sunI: 2.2, amb: 0.85, fog: 0.0075, exp: 1.05, lamps: 1, win: 1.1, tint: [1.05, 0.95, 1.05], sat: 0.95 },
+  'Nord America': { top: 0x0b1424, mid: 0x1d2b40, hor: 0x4a4e5c, glow: 0x7a7486, cloud: 0x151d2a, sun: [0.5, 0.6, -0.5], sunC: 0x9db8e0, sunI: 0.9, amb: 0.75, fog: 0.0072, exp: 1.2, lamps: 1.1, win: 1.2, tint: [0.95, 1, 1.08], sat: 0.85 },
+  'Sud America': { top: 0x4f6a5c, mid: 0x93a97e, hor: 0xd4cf94, glow: 0xf4eab0, cloud: 0x6d7f6c, sun: [-0.4, 0.75, 0.4], sunC: 0xfff2c4, sunI: 2.9, amb: 0.95, fog: 0.009, exp: 0.9, lamps: 0.2, win: 0.3, tint: [1, 1.05, 0.88], sat: 0.95 },
+  Oceania: { top: 0x3d7391, mid: 0x86b6c0, hor: 0xe3d8b8, glow: 0xfff0c4, cloud: 0xa8bcc0, sun: [0.6, 0.7, 0.4], sunC: 0xfff4dc, sunI: 3.4, amb: 1, fog: 0.004, exp: 0.88, lamps: 0, win: 0.1, tint: [1, 1.01, 1.02], sat: 1 },
+};
+
+const SKY_V = `varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position.z = gl_Position.w*.99999; }`;
+const SKY_F = `
+varying vec3 vD; uniform vec3 top,mid,hor,glow,cloud,sun; uniform float t;
+float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<5;i++){ s+=a*n(p); p=p*2.03+7.1; a*=.5; } return s; }
+void main(){
+  vec3 d=normalize(vD); float y=max(d.y,0.);
+  vec3 c=mix(hor,mid,smoothstep(0.,.22,y)); c=mix(c,top,smoothstep(.16,.75,y));
+  float s=max(dot(d,normalize(sun)),0.);
+  vec2 q=d.xz/(y+.13)*1.1+vec2(t*.006,t*.002);
+  float f=fbm(q+fbm(q*1.7)*.7);
+  float cover=smoothstep(.34,.72,f)*smoothstep(.015,.2,y);
+  vec3 cc=mix(cloud, mix(hor,glow,.5)*1.05, smoothstep(.62,.36,f)*.65+pow(s,5.)*.4);
+  c+=glow*(pow(s,7.)*.32+pow(s,70.)*.7);
+  c=mix(c,cc,cover*.88);
+  c+=glow*pow(s,240.)*1.2*(1.-cover*.75);
+  gl_FragColor=vec4(c,1.);
+}`;
+
+const GRADE = {
+  uniforms: { tDiffuse: { value: null }, t: { value: 0 }, tint: { value: new THREE.Vector3(1, 1, 1) }, sat: { value: 1 }, hurt: { value: 0 }, sepia: { value: 0 }, vig: { value: 1 } },
+  vertexShader: `varying vec2 u; void main(){ u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader: `varying vec2 u; uniform sampler2D tDiffuse; uniform float t,sat,hurt,sepia,vig; uniform vec3 tint;
+  float h(vec2 p){ return fract(sin(dot(p,vec2(12.98,78.23)))*43758.5); }
+  void main(){
+    vec3 c=texture2D(tDiffuse,u).rgb; float l=dot(c,vec3(.299,.587,.114));
+    c=mix(vec3(l),c,sat)*tint; c=mix(c,c*c*(3.-2.*c),.18);
+    c=mix(c,vec3(l*1.12,l*.93,l*.68),sepia);
+    vec2 q=u-.5; float v=dot(q,q); c*=1.-v*.85*vig;
+    c=mix(c,vec3(.55,.03,.02),clamp(hurt*(v*2.4-.12),0.,.75));
+    c+=(h(u*917.+fract(t)*13.)-.5)*.02;
+    gl_FragColor=vec4(c,1.);
+  }`,
+};
+
+export class Stage {
+  renderer: THREE.WebGLRenderer;
+  scene = new THREE.Scene();
+  cam = new THREE.PerspectiveCamera(60, 1, 0.15, 1500);
+  sun = new THREE.DirectionalLight(0xffffff, 1);
+  /** Luce di riempimento fredda: stacca i personaggi dalle ombre. */
+  private fill = new THREE.HemisphereLight(0xb4c6dc, 0x6b6258, 0.6);
+  private composer: EffectComposer;
+  private bloom: UnrealBloomPass;
+  grade: ShaderPass;
+  private sky: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
+  private skyScene = new THREE.Scene();
+  private pm: THREE.PMREMGenerator;
+  private envRT?: THREE.WebGLRenderTarget;
+  private bulbs: THREE.PointLight[] = [];
+  private rain: THREE.LineSegments;
+  private rainOn = false;
+  private sunDir = v3();
+  private lampPower = 0;
+  private lampT = 0;
+  time = 0;
+  private frames = 0;
+  private span = 0;
+  private scale = 1;
+  private ratio = 1;
+
+  constructor(host: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    host.appendChild(this.renderer.domElement);
+    this.pm = new THREE.PMREMGenerator(this.renderer);
+    const u = () => ({ value: new THREE.Color() });
+    this.sky = new THREE.Mesh(
+      new THREE.SphereGeometry(900, 32, 20),
+      new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, vertexShader: SKY_V, fragmentShader: SKY_F, uniforms: { top: u(), mid: u(), hor: u(), glow: u(), cloud: u(), sun: { value: v3(0, 1, 0) }, t: { value: 0 } } }),
+    );
+    this.sky.frustumCulled = false;
+    this.sky.renderOrder = -10;
+    this.scene.add(this.sky, this.sun, this.sun.target, this.fill);
+    this.scene.fog = new THREE.FogExp2(0x888888, 0.005);
+    const sh = this.sun.shadow;
+    this.sun.castShadow = true;
+    sh.mapSize.set(2048, 2048);
+    sh.camera.left = sh.camera.bottom = -48;
+    sh.camera.right = sh.camera.top = 48;
+    sh.camera.near = 1;
+    sh.camera.far = 260;
+    sh.bias = -0.0004;
+    sh.normalBias = 0.05;
+    for (let i = 0; i < 6; i++) {
+      const p = new THREE.PointLight(0xffab5a, 0, 18, 1.7);
+      this.bulbs.push(p);
+      this.scene.add(p);
+    }
+    const n = 1400, a = new Float32Array(n * 6);
+    for (let i = 0; i < n; i++) {
+      const x = rand(-22, 22), y = rand(0, 22), z = rand(-22, 22);
+      a.set([x, y, z, x + 0.04, y + 0.75, z], i * 6);
+    }
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.BufferAttribute(a, 3));
+    this.rain = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0xb8c4cc, transparent: true, opacity: 0.22, depthWrite: false }));
+    this.rain.frustumCulled = false;
+    this.scene.add(this.rain);
+
+    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2 });
+    this.composer = new EffectComposer(this.renderer, rt);
+    this.composer.addPass(new RenderPass(this.scene, this.cam));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.42, 0.6, 1.0);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+    this.grade = new ShaderPass(GRADE);
+    this.composer.addPass(this.grade);
+    addEventListener('resize', () => this.resize());
+  }
+  quality(q: 'alta' | 'bassa') {
+    const hi = q === 'alta';
+    this.ratio = hi ? Math.min(devicePixelRatio, 1.5) : 0.75;
+    this.scale = 1;
+    this.bloom.enabled = hi;
+    this.sun.shadow.mapSize.setScalar(hi ? 2048 : 1024);
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    this.resize();
+  }
+  /** Risoluzione dinamica: mantiene fluido il gioco anche su GPU integrate. */
+  adapt(dt: number) {
+    this.frames++;
+    this.span += dt;
+    if (this.span < 1.2) return;
+    const ms = (this.span / this.frames) * 1000;
+    this.span = this.frames = 0;
+    const next = ms > 21 ? this.scale * 0.88 : ms < 17.2 ? this.scale * 1.05 : this.scale;
+    const s = Math.max(0.5, Math.min(1, next));
+    if (Math.abs(s - this.scale) < 0.02) return;
+    this.scale = s;
+    this.resize();
+  }
+  resize() {
+    const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+    this.renderer.setPixelRatio(this.ratio * this.scale);
+    this.renderer.setSize(w, h);
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.composer.setSize(w, h);
+    this.cam.aspect = w / h;
+    this.cam.updateProjectionMatrix();
+  }
+  apply(e: Env, map: GameMap) {
+    const u = this.sky.material.uniforms;
+    u.top.value.set(e.top);
+    u.mid.value.set(e.mid);
+    u.hor.value.set(e.hor);
+    u.glow.value.set(e.glow);
+    u.cloud.value.set(e.cloud);
+    this.sunDir.set(...e.sun).normalize();
+    u.sun.value.copy(this.sunDir);
+    this.sun.color.set(e.sunC);
+    this.sun.intensity = e.sunI;
+    const f = this.scene.fog as THREE.FogExp2;
+    f.color.set(e.hor).lerp(new THREE.Color(e.mid), 0.45);
+    f.density = e.fog;
+    this.renderer.toneMappingExposure = e.exp;
+    this.fill.intensity = 0.35 + e.amb * 0.55;
+    this.grade.uniforms.tint.value.set(...e.tint);
+    this.grade.uniforms.sat.value = e.sat;
+    this.lampPower = e.lamps;
+    this.rainOn = !!e.rain;
+    setLights(map, e.lamps, e.win);
+    // illuminazione ambientale ricavata dal cielo stesso
+    this.skyScene.add(this.sky);
+    this.envRT?.dispose();
+    this.envRT = this.pm.fromScene(this.skyScene, 0.02, 0.1, 2000);
+    this.scene.add(this.sky);
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = e.amb;
+    this.lampT = 0;
+  }
+  update(dt: number, focus: V3, map: GameMap) {
+    this.time += dt;
+    this.sky.material.uniforms.t.value = this.time;
+    this.grade.uniforms.t.value = this.time;
+    this.sky.position.copy(this.cam.position);
+    // aggancio ai texel: evita lo sfarfallio delle ombre
+    const st = 96 / 2048 * 4;
+    const fx = Math.round(focus.x / st) * st, fz = Math.round(focus.z / st) * st;
+    this.sun.target.position.set(fx, 0, fz);
+    this.sun.position.set(fx, 0, fz).addScaledVector(this.sunDir, 130);
+    for (const w of map.waters) {
+      w.normalMap!.offset.x = this.time * 0.02;
+      w.normalMap!.offset.y = this.time * 0.013;
+    }
+    this.rain.visible = this.rainOn;
+    if (this.rainOn) {
+      this.rain.position.set(this.cam.position.x, this.cam.position.y - 11 - ((this.time * 26) % 5.5), this.cam.position.z);
+    }
+    if ((this.lampT -= dt) <= 0) {
+      this.lampT = 0.35;
+      const near = this.lampPower > 0 ? [...map.lamps].sort((a, b) => a.distanceToSquared(focus) - b.distanceToSquared(focus)) : [];
+      this.bulbs.forEach((b, i) => {
+        if (near[i]) b.position.copy(near[i]);
+        b.intensity = near[i] ? this.lampPower * 34 : 0;
+      });
+    }
+  }
+  render() {
+    this.composer.render();
+  }
+}
