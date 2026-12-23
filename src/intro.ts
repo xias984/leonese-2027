@@ -13,18 +13,18 @@ export const CARDS: Card[] = [
     from: v3(-95, 46, 118), to: v3(-20, 40, 96), at0: v3(20, 6, 20), at1: v3(10, 6, -10), sepia: 1,
   },
   {
-    year: '2013', age: '13 anni',
-    text: 'A 13 anni, nel 2013, i bulli mi hanno preso di mira. Mi hanno fatto lasciare perdere tutto.',
+    year: '2009', age: '13 anni',
+    text: 'A 13 anni, nel 2009, i bulli mi hanno preso di mira. Mi hanno fatto lasciare perdere tutto.',
     from: v3(0, 2.2, 84), to: v3(0, 3.4, 58), at0: v3(0, 3, 0), at1: v3(0, 5, 0), sepia: 0.75,
   },
   {
-    year: '18 anni', age: 'La rinascita',
-    text: 'Appena compiuti 18 anni mi sono rialzato. E ho iniziato a conquistare il mondo.',
+    year: '2014', age: '18 anni',
+    text: 'Nel 2014, appena compiuti 18 anni, mi sono rialzato. E ho iniziato a conquistare il mondo.',
     from: v3(-58, 3, 0), to: v3(-52, 34, -30), at0: v3(-80, 8, -80), at1: v3(-87, 12, -87), sepia: 0.3,
   },
   {
-    year: '2027', age: '26 anni',
-    text: 'Oggi, a 26 anni, sono il boss di Leonese, al posto della Corsica. Con la mia banda di soldati organizzo la guerra del mondo.',
+    year: '2027', age: '31 anni',
+    text: 'Oggi, a 31 anni, sono il boss di Leonese, al posto della Corsica. Con la mia banda di soldati organizzo la guerra del mondo.',
     from: v3(P.x + 1, 1.5, P.z + 25), to: v3(P.x + 0.5, 1.75, P.z + 18.6), at0: v3(P.x, 2.6, P.z), at1: v3(P.x, 2.3, P.z), sepia: 0,
   },
 ];
