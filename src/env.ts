@@ -140,10 +140,12 @@ export class Stage {
     this.grade = new ShaderPass(GRADE);
     this.composer.addPass(this.grade);
     addEventListener('resize', () => this.resize());
+    // iOS aggiorna le dimensioni solo a rotazione conclusa
+    addEventListener('orientationchange', () => setTimeout(() => this.resize(), 300));
   }
   quality(q: 'alta' | 'bassa') {
     const hi = q === 'alta';
-    this.ratio = hi ? Math.min(devicePixelRatio, 1.5) : 0.75;
+    this.ratio = hi ? Math.min(devicePixelRatio, 1.5) : matchMedia('(pointer: coarse)').matches ? Math.min(devicePixelRatio, 1.25) : 0.75;
     this.scale = 1;
     this.bloom.enabled = hi;
     this.sun.shadow.mapSize.setScalar(hi ? 2048 : 1024);
@@ -163,6 +165,11 @@ export class Stage {
     if (Math.abs(s - this.scale) < 0.02) return;
     this.scale = s;
     this.resize();
+  }
+  /** In verticale allarga il campo visivo: altrimenti ai lati non si vedrebbe nulla. */
+  fit(fov: number) {
+    const a = this.cam.aspect;
+    return a >= 1 ? fov : (Math.atan(Math.tan((fov * Math.PI) / 360) / Math.sqrt(a)) * 360) / Math.PI;
   }
   resize() {
     const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);

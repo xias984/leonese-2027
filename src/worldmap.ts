@@ -22,7 +22,9 @@ export class WorldMap {
   private ox = 0;
   private oy = 0;
   private hover: Country | null = null;
-  private drag: { x: number; y: number; moved: boolean } | null = null;
+  /** Dita (o mouse) appoggiate sulla mappa: una trascina, due ingrandiscono. */
+  private ptrs = new Map<number, { x: number; y: number }>();
+  private moved = false;
   private centers = new Map<string, [number, number]>();
   private ro: ResizeObserver;
   selected: Country | null = null;
@@ -33,21 +35,33 @@ export class WorldMap {
     this.ready = this.build();
     cv.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const [mx, my] = this.at(e), k = Math.exp(-e.deltaY * 0.0014), z = Math.max(this.minZ(), Math.min(70, this.z * k));
-      this.ox = mx - ((mx - this.ox) * z) / this.z;
-      this.oy = my - ((my - this.oy) * z) / this.z;
-      this.z = z;
+      const [mx, my] = this.at(e), k = Math.exp(-e.deltaY * 0.0014);
+      this.zoom(mx, my, k);
       this.draw();
     }, { passive: false });
-    cv.addEventListener('pointerdown', (e) => { this.drag = { x: e.clientX, y: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId); });
+    cv.addEventListener('pointerdown', (e) => {
+      this.moved = this.ptrs.size > 0;
+      this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      cv.setPointerCapture(e.pointerId);
+    });
     cv.addEventListener('pointermove', (e) => {
-      if (this.drag) {
-        const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
-        if (!this.drag.moved && Math.hypot(dx, dy) < 4) return;
-        this.drag = { x: e.clientX, y: e.clientY, moved: true };
-        const d = this.dpr;
-        this.ox += dx * d;
-        this.oy += dy * d;
+      const p = this.ptrs.get(e.pointerId);
+      if (p) {
+        const dx = e.clientX - p.x, dy = e.clientY - p.y;
+        if (!this.moved && Math.hypot(dx, dy) < (e.pointerType === 'mouse' ? 4 : 10)) return;
+        this.moved = true;
+        const d = this.dpr, other = [...this.ptrs].find(([id]) => id !== e.pointerId)?.[1];
+        if (other) {
+          // si ingrandisce attorno al dito fermo: insieme, le due dita danno zoom e spostamento
+          const r = cv.getBoundingClientRect();
+          const k = Math.hypot(e.clientX - other.x, e.clientY - other.y) / Math.max(1, Math.hypot(p.x - other.x, p.y - other.y));
+          this.zoom((other.x - r.left) * d, (other.y - r.top) * d, k);
+        } else {
+          this.ox += dx * d;
+          this.oy += dy * d;
+        }
+        p.x = e.clientX;
+        p.y = e.clientY;
       } else {
         const h = this.pick(e);
         if (h === this.hover) return;
@@ -57,9 +71,9 @@ export class WorldMap {
       this.draw();
     });
     cv.addEventListener('pointerup', (e) => {
-      if (this.drag && !this.drag.moved) this.select(this.pick(e), false);
-      this.drag = null;
+      if (this.ptrs.delete(e.pointerId) && !this.moved) this.select(this.pick(e), false);
     });
+    cv.addEventListener('pointercancel', (e) => this.ptrs.delete(e.pointerId));
     this.ro = new ResizeObserver(() => { this.size(); this.draw(); });
     this.ro.observe(cv);
   }
@@ -73,16 +87,28 @@ export class WorldMap {
     const r = this.cv.getBoundingClientRect();
     return [(e.clientX - r.left) * this.dpr, (e.clientY - r.top) * this.dpr];
   }
+  private zoom(mx: number, my: number, k: number) {
+    const z = Math.max(this.minZ(), Math.min(70, this.z * k));
+    this.ox = mx - ((mx - this.ox) * z) / this.z;
+    this.oy = my - ((my - this.oy) * z) / this.z;
+    this.z = z;
+  }
   private minZ() {
     return Math.min(this.cv.width / BW, this.cv.height / BH) * 0.95;
   }
   private size() {
     const r = this.cv.getBoundingClientRect(), w = Math.round(r.width * this.dpr), h = Math.round(r.height * this.dpr);
     if (!w || !h || (this.cv.width === w && this.cv.height === h)) return;
-    const first = this.cv.width === 300;
+    const first = this.cv.width === 300, dw = w - this.cv.width, dh = h - this.cv.height;
     this.cv.width = w;
     this.cv.height = h;
     if (first) this.home();
+    else {
+      // rotazione dello schermo: resta al centro lo stesso punto
+      this.ox += dw / 2;
+      this.oy += dh / 2;
+      this.zoom(w / 2, h / 2, 1);
+    }
   }
   home() {
     this.z = this.minZ();
@@ -152,14 +178,23 @@ export class WorldMap {
     this.draw();
     this.onPick(c);
   }
-  private pick(e: MouseEvent): Country | null {
+  private pick(e: PointerEvent): Country | null {
     const [mx, my] = this.at(e), d = this.dpr;
-    for (const s of this.shapes)
-      if (s.dot && Math.hypot(s.dot[0] * this.z + this.ox - mx, s.dot[1] * this.z + this.oy - my) < 7 * d) return s.c;
+    const dot = (r: number) => {
+      let c: Country | null = null;
+      for (const s of this.shapes) {
+        const l = s.dot ? Math.hypot(s.dot[0] * this.z + this.ox - mx, s.dot[1] * this.z + this.oy - my) : Infinity;
+        if (l < r) { r = l; c = s.c; }
+      }
+      return c;
+    };
+    const near = dot(7 * d);
+    if (near) return near;
     const X = (mx - this.ox) / this.z, Y = (my - this.oy) / this.z;
     this.x.setTransform(1, 0, 0, 1, 0, 0);
     for (const s of this.shapes) if (s.c && this.x.isPointInPath(s.path, X, Y)) return s.c;
-    return null;
+    // il dito è meno preciso: in mare aperto si aggancia l'isola più vicina
+    return e.pointerType === 'mouse' ? null : dot(18 * d);
   }
   draw() {
     const { x, cv, z, ox, oy } = this, d = this.dpr;

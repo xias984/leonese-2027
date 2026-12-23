@@ -14,7 +14,7 @@ class Sfx {
   /** Va chiamato da un gesto dell'utente. */
   init() {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      if (this.ctx.state !== 'running') void this.ctx.resume();
       return;
     }
     try {

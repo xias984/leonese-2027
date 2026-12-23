@@ -43,7 +43,7 @@ interface SaveData {
   quality: 'alta' | 'bassa';
 }
 const KEY = 'leonese2027';
-const fresh = (): SaveData => ({ money: 1500, owned: ['pistola', 'fucile'], levels: {}, conquered: [], done: [], open: false, sound: true, quality: 'alta' });
+const fresh = (): SaveData => ({ money: 1500, owned: ['pistola', 'fucile'], levels: {}, conquered: [], done: [], open: false, sound: true, quality: matchMedia('(pointer: coarse)').matches ? 'bassa' : 'alta' });
 
 class Save {
   d: SaveData = fresh();

@@ -1,6 +1,6 @@
 ﻿# LEONESE 2027 — Specifica Completa (Gioco 3D WebGL per Browser PC)
 
-Costruisci un gioco 3D WebGL completo, giocabile e pronto per GitHub Pages (`base: './'` in Vite) usando **Vite + TypeScript + Three.js**, pensato per girare su **browser PC** (tastiera WASD + mouse, nessuna versione mobile). Tutta l'interfaccia, i menu, l'HUD e i testi devono essere in **italiano**.
+Costruisci un gioco 3D WebGL completo, giocabile e pronto per GitHub Pages (`base: './'` in Vite) usando **Vite + TypeScript + Three.js**, pensato per girare su **browser PC** (tastiera WASD + mouse) e su **smartphone** (comandi touch, verticale e orizzontale). Tutta l'interfaccia, i menu, l'HUD e i testi devono essere in **italiano**.
 
 ## Concept & Stile
 - **Titolo:** LEONESE 2027

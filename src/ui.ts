@@ -7,6 +7,7 @@ import { CONTINENTS, progress, WorldMap } from './worldmap';
 import { CONTINENT_BONUS, MAX_LEVEL, save, STATS, W, WEAPONS, type Stat, type WeaponId } from './weapons';
 import { clamp, euro } from './util';
 import { sfx } from './audio';
+import { TouchControls } from './touch';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector(s) as T;
 const KEYS: [string, string][] = [
@@ -18,6 +19,15 @@ const KEYS: [string, string][] = [
 const KEYS_H: [string, string][] = [
   ['W A S D', 'Avanti, indietro, laterale'], ['E / Q', 'Sali / scendi di quota'], ['Mouse', 'Direzione e mira'],
   ['Click sinistro', 'Mitragliatrice'], ['Click destro', 'Razzi'], ['Shift', 'Spinta extra'],
+];
+const KEYS_T: [string, string][] = [
+  ['Joystick', 'Muoviti: spingilo fino al bordo per correre'], ['Trascina a destra', 'Guarda e mira'], ['Spara', 'Tieni premuto; trascina per correggere la mira'],
+  ['Mira', 'Attiva o disattiva la mira di precisione'], ['Salta', 'Salta'], ['Giù', 'Accovacciati dietro le coperture'], ['Ricarica', 'Ricarica l\'arma'],
+  ['Arma', 'Passa all\'arma successiva'], ['Torcia', 'Accendi o spegni la torcia'], ['In alto', 'Armeria, Mappa Mondo e Menu'],
+];
+const KEYS_HT: [string, string][] = [
+  ['Joystick', 'Avanti, indietro, laterale; al bordo dà più spinta'], ['Sali / Scendi', 'Tieni premuto per cambiare quota'], ['Trascina a destra', 'Direzione e mira'],
+  ['Spara', 'Mitragliatrice'], ['Razzi', 'Lancia i razzi'], ['Esci', 'Appare quando sei atterrato'],
 ];
 const keysHtml = (k: [string, string][]) => `<dl class="keys">${k.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
 
@@ -40,14 +50,16 @@ export class UI {
   private wm: WorldMap | null = null;
   private menuPage: () => void = () => this.menu();
   private busy = false;
+  private pad: TouchControls;
 
   constructor(private g: Game) {
     this.root.innerHTML = `
+      <div id="touch" hidden></div>
       <div id="hud" hidden>
         <div class="tl"><div class="goal"><b id="goal"></b><span id="goalsub"></span></div></div>
         <div class="tr"><div id="money"></div><div id="feed"></div>
           <div class="wpn"><span id="wname"></span><b id="ammo"></b></div>
-          <div class="hbtns"><button data-act="armeria"><kbd>B</kbd> Armeria</button><button data-act="mappa"><kbd>M</kbd> Mappa Mondo</button></div>
+          <div class="hbtns"><button data-act="armeria"><kbd>B</kbd> Armeria</button><button data-act="mappa"><kbd>M</kbd> Mappa<span class="donly"> Mondo</span></button><button data-act="pausa" class="tonly">Menu</button></div>
         </div>
         <div class="bl"><canvas id="radar" width="420" height="420"></canvas><div id="place"></div></div>
         <div id="boss" hidden><span></span><i><em></em></i></div>
@@ -58,7 +70,7 @@ export class UI {
         <div id="heli" hidden></div>
         <div id="relock" hidden>Clicca per riprendere il controllo del mouse</div>
       </div>
-      <div id="cine" hidden><div class="bar"></div><div class="card"></div><div class="bar"><span>Spazio o click: avanti</span><span>Esc: salta la scena</span></div></div>
+      <div id="cine" data-act="avanti" hidden><div class="bar"></div><div class="card"></div><div class="bar"><span class="donly">Spazio o click: avanti</span><span class="donly">Esc: salta la scena</span><button class="tonly" data-act="salta">Salta la scena</button><button class="tonly go" data-act="avanti">Avanti</button></div></div>
       <div id="screen"></div>
       <div id="load" hidden><b>LEONESE 2027</b><span>Caricamento…</span></div>`;
     this.screen = $('#screen');
@@ -70,6 +82,14 @@ export class UI {
       sfx.init();
       this.act(b.dataset.act!, b.dataset.v ?? '');
     });
+    // con un pollice già sul joystick il browser non genera il click: si risponde subito al tocco
+    $('.hbtns').addEventListener('touchstart', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+      if (!b) return;
+      e.preventDefault();
+      this.act(b.dataset.act!, '');
+    }, { passive: false });
+    this.pad = new TouchControls(g, $('#touch'));
     this.root.addEventListener('input', (e) => { if ((e.target as HTMLElement).id === 'cerca') this.list(); });
     addEventListener('pointerdown', () => sfx.init());
   }
@@ -79,6 +99,13 @@ export class UI {
     const g = this.g;
     sfx.click();
     switch (a) {
+      case 'avanti': g.input.tap('Space'); break;
+      case 'salta': g.input.tap('Escape'); break;
+      case 'pausa': this.pause(); break;
+      case 'schermo':
+        if (document.fullscreenElement) void document.exitFullscreen();
+        else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => undefined);
+        break;
       case 'nuova': save.reset(); g.playIntro(); break;
       case 'nuova?':
         if (save.d.done.length || save.d.conquered.length || save.d.owned.length > 2) this.confirmNew();
@@ -139,7 +166,7 @@ export class UI {
     this.screen.querySelectorAll<HTMLElement>('[data-act="qualita"]').forEach((e) => (e.textContent = `Grafica: ${save.d.quality}`));
   }
   private opts() {
-    return `<div class="opts"><button data-act="suono">Audio: ${save.d.sound ? 'acceso' : 'spento'}</button><button data-act="qualita">Grafica: ${save.d.quality}</button></div>`;
+    return `<div class="opts"><button data-act="suono">Audio: ${save.d.sound ? 'acceso' : 'spento'}</button><button data-act="qualita">Grafica: ${save.d.quality}</button>${document.fullscreenEnabled ? '<button class="tonly" data-act="schermo">Schermo intero</button>' : ''}</div>`;
   }
 
   // ---------- menu ----------
@@ -176,7 +203,7 @@ export class UI {
   }
   private guide() {
     this.set(`<div class="page"><header><h2>Guida Comandi</h2><button data-act="menu">Indietro</button></header>
-      <div class="cols"><section><h3>A piedi</h3>${keysHtml(KEYS)}</section><section><h3>In elicottero</h3>${keysHtml(KEYS_H)}
+      <div class="cols"><section><h3>A piedi</h3>${keysHtml(this.g.input.touch ? KEYS_T : KEYS)}</section><section><h3>In elicottero</h3>${keysHtml(this.g.input.touch ? KEYS_HT : KEYS_H)}
       <h3>Consigli</h3><p>La salute si ricarica se resti al riparo per qualche secondo. I colpi alla testa fanno più danni. Vicino a una piscina, guarda sempre l'acqua.</p></section></div></div>`, 'menu');
   }
 
@@ -199,7 +226,7 @@ export class UI {
     const t = s?.type === 'mission' ? MISSIONS[s.n].title : s?.type === 'conquest' ? s.c.name : 'Leonese, mondo aperto';
     this.set(`<div class="dialog wide"><h2>Pausa</h2><p>${t}</p>
       <div class="row"><button class="go" data-act="riprendi">Riprendi</button>${s?.type === 'open' ? '' : '<button data-act="riprova">Riparti dal checkpoint</button>'}<button data-act="armeria">Armeria</button><button data-act="mappa">Mappa Mondo</button><button data-act="esci">Menu principale</button></div>
-      ${this.opts()}${keysHtml(this.g.player.vehicle ? KEYS_H : KEYS)}</div>`, 'modal');
+      ${this.opts()}${keysHtml(this.g.input.touch ? (this.g.player.vehicle ? KEYS_HT : KEYS_T) : this.g.player.vehicle ? KEYS_H : KEYS)}</div>`, 'modal');
   }
   defeat() {
     this.overlay = 'fine';
@@ -432,6 +459,7 @@ export class UI {
       if (!typing && i.hit('KeyB')) this.overlay === 'armeria' ? this.close() : this.armory();
       else if (!typing && i.hit('KeyM')) this.overlay === 'mappa' ? this.close() : this.world();
     }
+    this.pad.update();
     if (this.hudEl.hidden) return;
     const pl = g.player, v = pl.vehicle;
     this.moneyShown += (save.d.money - this.moneyShown) * Math.min(1, dt * 8);
@@ -457,7 +485,7 @@ export class UI {
     if ((this.toastT -= dt) <= 0) $('#toast').className = '';
     if ((this.bannerT -= dt) <= 0) $('#banner').className = '';
     if ((this.titleT -= dt) <= 0) $('#title').className = '';
-    $('#relock').hidden = i.locked || g.paused || g.mode !== 'play';
+    $('#relock').hidden = i.locked || i.touch || g.paused || g.mode !== 'play';
     this.drawRadar();
   }
   private drawRadar() {

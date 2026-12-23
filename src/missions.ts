@@ -116,8 +116,8 @@ const m2: Mission = {
     g.allies(2);
     const total = 5;
     if (cp < 1) {
-      g.ui.say('Leonardo', 'Hanno tolto la corrente a tutta la città. Torce accese: F.', 5);
-      g.ui.goal('Preparati: arrivano nel buio', 'F accende e spegne la torcia');
+      g.ui.say('Leonardo', `Hanno tolto la corrente a tutta la città. Torce accese${g.input.touch ? '' : ': F'}.`, 5);
+      g.ui.goal('Preparati: arrivano nel buio', g.input.touch ? 'Il pulsante Torcia la accende e la spegne' : 'F accende e spegne la torcia');
       yield* wait(g, 6);
     }
     for (let i = Math.min(cp, 4); i < total; i++) {
@@ -162,7 +162,7 @@ const m3: Mission = {
     g.player.reset(HELIPAD.x, HELIPAD.z, -2.35);
     g.player.board(h);
     if (cp > 0) { h.pos.y = 45; h.landed = false; h.power = 1; }
-    g.ui.say('Leonardo', 'Tieni premuto E per salire. Oggi il cielo di Leonese è mio.', 5);
+    g.ui.say('Leonardo', `Tieni premuto ${g.input.touch ? 'Sali' : 'E'} per salire. Oggi il cielo di Leonese è mio.`, 5);
     if (cp < 1) {
       g.struct('antiaerea', -58, 0, 29, 0, 't');
       g.struct('antiaerea', 58, 0, 29, 0, 't');
@@ -197,7 +197,7 @@ const m3: Mission = {
     g.objective = P;
     g.fx.marker(P);
     while (!(h.landed && near(g, P, 9))) {
-      g.ui.goal('Atterra sull\'eliporto', `${Math.round(dist2D(h.pos, P))} m · quota ${Math.max(0, Math.round(h.altitude))} m · Q per scendere`);
+      g.ui.goal('Atterra sull\'eliporto', `${Math.round(dist2D(h.pos, P))} m · quota ${Math.max(0, Math.round(h.altitude))} m · ${g.input.touch ? 'tieni premuto Scendi' : 'Q per scendere'}`);
       yield;
     }
     g.fx.marker(null);
@@ -366,7 +366,7 @@ export function* openWorld(g: Game): Script {
     if (op) {
       if (op.next().done) { op = null; opT = now + 12; }
     } else {
-      g.ui.goal('Mondo aperto: esplora Leonese', near(g, HELIPAD, 25) ? 'G per salire sull\'elicottero' : 'M mappa mondo · B armeria · elicottero all\'eliporto a nord-est');
+      g.ui.goal('Mondo aperto: esplora Leonese', g.input.touch ? (near(g, HELIPAD, 25) ? 'Avvicinati all\'elicottero per salire' : 'Elicottero all\'eliporto a nord-est') : near(g, HELIPAD, 25) ? 'G per salire sull\'elicottero' : 'M mappa mondo · B armeria · elicottero all\'eliporto a nord-est');
       if (now > opT) op = operation(g);
     }
     yield;

@@ -77,7 +77,7 @@ export class Intro {
     cam.position.lerpVectors(c.from, c.to, e);
     const a = v3().lerpVectors(c.at0, c.at1, e);
     cam.lookAt(a);
-    cam.fov = this.i === 3 ? 36 : 44;
+    cam.fov = g.stage.fit(this.i === 3 ? 36 : 44);
     cam.updateProjectionMatrix();
     const u = g.stage.grade.uniforms;
     u.sepia.value = lerp(u.sepia.value, c.sepia, 1 - Math.exp(-4 * dt));

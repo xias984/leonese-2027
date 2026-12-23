@@ -63,10 +63,10 @@ export class Heli {
       }
     } else {
       const cy = g.player.yaw, fx = Math.sin(cy), fz = Math.cos(cy);
-      const f = +i.key('KeyW') - +i.key('KeyS'), s = +i.key('KeyD') - +i.key('KeyA'), u = +i.key('KeyE') - +i.key('KeyQ');
+      const f = i.fwd, s = i.side, u = +i.key('KeyE') - +i.key('KeyQ');
       const lift = this.power > 0.6 ? 1 : 0;
       if (u > 0 && lift) this.landed = false;
-      const boost = i.key('ShiftLeft') ? 1.45 : 1;
+      const boost = i.run ? 1.45 : 1;
       if (!this.landed) {
         this.vel.x += (fx * f * 21 * boost - fz * s * 16) * dt;
         this.vel.z += (fz * f * 21 * boost + fx * s * 16) * dt;
@@ -172,6 +172,8 @@ export class Player extends Actor {
   private stepT = 0;
   private shotQueued = 0;
   readonly aimPoint = v3();
+  /** Solo touch: la visuale rallenta quando il mirino è su un nemico. */
+  private onTarget = false;
 
   constructor(g: Game) {
     super(g, 'a');
@@ -257,16 +259,18 @@ export class Player extends Actor {
     const g = this.g;
     if (this.vehicle) {
       const h = this.vehicle;
-      if (h.altitude > 1.2) { g.ui.toast('Atterra prima di scendere (Q per scendere di quota)'); return; }
+      if (h.altitude > 1.2) { g.ui.toast(g.input.touch ? 'Atterra prima di uscire: tieni premuto Scendi' : 'Atterra prima di scendere (Q per scendere di quota)'); return; }
       this.exitQuiet();
       const ry = h.yaw;
       this.pos.set(h.pos.x - Math.cos(ry) * 3, h.pos.y + 0.2, h.pos.z + Math.sin(ry) * 3);
       g.map.col.resolve(this.pos, this.r, 1.8);
       this.root.visible = true;
       this.vy = 0;
-    } else if (g.heli && g.heli.m.root.visible && Math.hypot(g.heli.pos.x - this.pos.x, g.heli.pos.z - this.pos.z) < 5.5 && Math.abs(g.heli.pos.y - this.pos.y) < 3) {
-      this.board(g.heli);
-    }
+    } else if (this.canBoard) this.board(g.heli!);
+  }
+  get canBoard() {
+    const h = this.g.heli;
+    return !!h && !this.vehicle && h.m.root.visible && Math.hypot(h.pos.x - this.pos.x, h.pos.z - this.pos.z) < 5.5 && Math.abs(h.pos.y - this.pos.y) < 3;
   }
   board(h: Heli) {
     this.vehicle = h;
@@ -274,10 +278,10 @@ export class Player extends Actor {
     this.root.visible = false;
     this.reloadT = 0;
     this.pitch = -0.15;
-    this.g.ui.toast('WASD volo · E sale · Q scende · Sinistro mitragliatrice · Destro razzi · G per scendere a terra', 7);
+    this.g.ui.toast(this.g.input.touch ? 'Joystick: volo · Sali / Scendi: quota · Trascina: mira' : 'WASD volo · E sale · Q scende · Sinistro mitragliatrice · Destro razzi · G per scendere a terra', 7);
   }
   look() {
-    const i = this.g.input, s = 0.0021 * (this.aiming && !this.vehicle ? 0.62 : 1);
+    const i = this.g.input, s = 0.0021 * (this.aiming && !this.vehicle ? 0.62 : 1) * (this.onTarget ? 0.6 : 1);
     this.yaw -= i.mx * s;
     this.pitch = clamp(this.pitch - i.my * s, this.vehicle ? -1.2 : -1.15, this.vehicle ? 0.7 : 1.05);
   }
@@ -309,10 +313,10 @@ export class Player extends Actor {
     this.swim = map.inWater(p.x, p.z) && p.y < -0.3;
     this.aiming = i.btn[2] && !this.swim;
     if (i.hit('KeyC')) this.crouched = !this.crouched;
-    const run = i.key('ShiftLeft') && !this.aiming;
+    const run = i.run && !this.aiming;
     if (run || this.swim) this.crouched = false;
-    const f = +i.key('KeyW') - +i.key('KeyS'), s = +i.key('KeyD') - +i.key('KeyA');
-    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), l = Math.hypot(f, s) || 1;
+    const f = i.fwd, s = i.side;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), l = Math.max(1, Math.hypot(f, s));
     const sp = this.swim ? 3 : this.aiming ? 2.7 : this.crouched ? 2.4 : run ? 7.4 : 4.5;
     const wx = ((fx * f - fz * s) / l) * sp, wz = ((fz * f + fx * s) / l) * sp;
     const k = this.grounded ? 12 : 3;
@@ -371,7 +375,9 @@ export class Player extends Actor {
     const d = cam.getWorldDirection(v3());
     // si ignora ciò che sta tra la telecamera e Leonardo
     const o = cam.position.clone().addScaledVector(d, (this.vehicle ? 14 : this.dist) * 0.95);
-    this.aimPoint.copy(this.g.hitscan(o, d, range, 'a', 1.1).point);
+    const h = this.g.hitscan(o, d, range, 'a', 1.1);
+    this.aimPoint.copy(h.point);
+    this.onTarget = this.g.input.touch && !!h.actor;
   }
   private reload() {
     if (this.reloadT > 0 || this.mag >= save.mag(this.weapon)) return;
@@ -466,6 +472,7 @@ export class Player extends Actor {
     const sh = g.fx.shake * g.fx.shake * 0.35 * (this.vehicle ? 2.5 : 1);
     cam.position.add(v3(rand(-sh, sh), rand(-sh, sh), rand(-sh, sh)));
     cam.lookAt(cam.position.x + look.x, cam.position.y + look.y, cam.position.z + look.z);
+    fov = g.stage.fit(fov);
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = damp(cam.fov, fov, 10, dt); cam.updateProjectionMatrix(); }
     if (!this.vehicle && !this.dead) this.root.visible = this.dist > 0.75;
   }

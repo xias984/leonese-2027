@@ -56,8 +56,10 @@ export class Game {
     this.player = new Player(this);
     this.stage.scene.add(this.fx.group);
     this.stage.quality(save.d.quality);
-    this.input.onUnlock = () => { if (this.mode === 'play' && !this.paused) this.ui.pause(); };
-    addEventListener('blur', () => { if (this.mode === 'play' && !this.paused) this.ui.pause(); });
+    this.input.onUnlock = () => { if (!this.input.touch && this.mode === 'play' && !this.paused) this.ui.pause(); };
+    const away = () => { if (this.mode === 'play' && !this.paused) this.ui.pause(); };
+    addEventListener('blur', () => { if (!this.input.touch) away(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) away(); });
     this.toMenu();
     const loop = () => {
       requestAnimationFrame(loop);
@@ -350,7 +352,7 @@ export class Game {
         this.time += dt;
         const a = this.time * 0.035 + 0.9;
         cam.position.set(PZ.x + Math.cos(a) * 62, 31 + Math.sin(this.time * 0.1) * 3, PZ.z + Math.sin(a) * 62);
-        cam.fov = 48;
+        cam.fov = this.stage.fit(48);
         cam.updateProjectionMatrix();
         cam.lookAt(PZ.x, 9, PZ.z);
         this.stage.update(dt, PZ, this.map);
