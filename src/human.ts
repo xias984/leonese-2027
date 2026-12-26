@@ -183,6 +183,8 @@ export interface Motion {
   aiming?: boolean; pitch?: number; crouch?: boolean; air?: boolean; swim?: boolean; dead?: boolean; talk?: boolean; panic?: boolean;
   /** Arma riposta; seduto; su una scala; telefono all'orecchio. */
   holster?: boolean; seat?: boolean; climb?: boolean; phone?: boolean;
+  /** Nuoto a pelo d'acqua (fontana): corpo disteso e bracciate in movimento, a galla con le spalle da fermi. */
+  float?: boolean;
   /** Metri già percorsi in caduta; velocità di svolta per inclinare il busto. */
   drop?: number; turn?: number;
 }
@@ -218,6 +220,7 @@ export class Human {
   private air = 0;
   private long = 0;
   private swim = 0;
+  private float = 0;
   private land = 0;
   private seat = 0;
   private climb = 0;
@@ -303,6 +306,7 @@ export class Human {
   update(dt: number, fwd: number, side: number, opt: Motion = {}) {
     if (opt.dead) {
       this.dead = Math.min(1, this.dead + dt * 1.9);
+      if (this.float) { this.float = 0; this.body.position.z = 0; }
       // ci si affloscia, si cade, un piccolo rimbalzo a terra
       const d = this.dead, e = d * d * (3 - 2 * d), b = Math.sin(clamp((d - 0.72) / 0.28, 0, 1) * Math.PI) * 0.05;
       this.body.rotation.set(-e * 1.5 + b, 0, this.fall * e * 0.25);
@@ -327,12 +331,15 @@ export class Human {
     this.sd = to(this.sd, clamp(side / 4, -1, 1), 9);
     this.lean = to(this.lean, clamp((this.v - was) / Math.max(dt, 0.004) / 60, -0.16, 0.16), 6);
     this.talk = to(this.talk, opt.talk, 6);
-    this.aim = to(this.aim, opt.aiming, 13);
-    this.hold = to(this.hold, this.armed && !opt.holster, 9);
+    this.aim = to(this.aim, opt.aiming && !opt.float, 13);
+    this.hold = to(this.hold, this.armed && !opt.holster && !opt.float, 9);
     this.crouch = to(this.crouch, opt.crouch, 9);
     this.air = to(this.air, opt.air, opt.air ? 10 : 13);
     this.long = to(this.long, opt.air && (opt.drop ?? 0) > 2.5, 4);
     this.swim = to(this.swim, opt.swim, 7);
+    const wet = this.float;
+    this.float = to(this.float, opt.float && this.dead <= 0, 7);
+    if (!opt.float && this.float < 0.004) this.float = 0;
     this.seat = to(this.seat, opt.seat, 11);
     this.climb = to(this.climb, opt.climb, 10);
     this.call = to(this.call, opt.phone, 7);
@@ -348,6 +355,13 @@ export class Human {
     const amp = go * lerp(0.35, 0.95, run), ground = 1 - Math.max(this.air, this.swim, this.climb, this.seat);
     const bend = Math.min(1.15, this.crouch + this.land * 0.85);
     const w = Math.sin(this.still * 0.5) * 0.05 * idle * ground * (1 - this.crouch);
+    const fl = this.float;
+    if (fl || wet) {
+      // ci si distende ruotando attorno al bacino, che resta sopra l'origine; un filo di rollio segue le bracciate
+      const a = fl * lerp(0.1, 1.2, go);
+      this.body.rotation.set(a, 0, Math.sin(ph) * 0.12 * go * fl);
+      this.body.position.set(0, 0.95 * (1 - Math.cos(a)) + fl * (0.28 * go + Math.sin(this.still * 1.9) * 0.035), -0.95 * Math.sin(a));
+    }
     this.legs.forEach((l, i) => {
       const p = ph + i * Math.PI, sg = i ? 1 : -1;
       let th = -Math.sin(p) * amp * dir, kn = Math.max(0, Math.cos(p)) * amp * 1.35 + 0.04;
@@ -356,6 +370,9 @@ export class Human {
       kn = lerp(kn, i ? 1 : 0.5, this.air);
       th = lerp(th, Math.sin(p * 2) * 0.4 + 0.3, this.swim);
       kn = lerp(kn, 0.4, this.swim);
+      const beat = this.still * 3.4 + i * Math.PI;
+      th = lerp(th, lerp(-0.45 + Math.sin(beat) * 0.3, 0.2 + Math.sin(p * 2) * 0.3, go), fl);
+      kn = lerp(kn, lerp(0.85 + Math.cos(beat) * 0.35, 0.2 + Math.cos(p * 2) * 0.18, go), fl);
       const c = Math.sin(this.still * 7 + i * Math.PI);
       th = lerp(th, -0.85 + c * 0.45, this.climb);
       kn = lerp(kn, 1.25 - c * 0.4, this.climb);
@@ -374,7 +391,7 @@ export class Human {
     // sguardo che vaga, cenni del capo quando parla
     this.lookX = to(this.lookX, idle * (1 - this.talk) * Math.sin(this.still * 0.37) * Math.sin(this.still * 0.23) * 0.5, 3);
     const nod = Math.sin(this.still * 7.3) * 0.05 + Math.sin(this.still * 3.1) * 0.05;
-    this.head.rotation.set(lerp(-run * 0.15, -pitch * 0.25, this.aim) + nod * this.talk - this.climb * 0.3, (this.lookX + Math.sin(this.still * 2.2) * 0.08 * this.talk) * (1 - this.aim) - this.aim * 0.1, Math.sin(this.still * 1.7) * 0.05 * this.talk + this.call * 0.1);
+    this.head.rotation.set(lerp(-run * 0.15, -pitch * 0.25, this.aim) + nod * this.talk - this.climb * 0.3 - fl * go * 0.75, (this.lookX + Math.sin(this.still * 2.2) * 0.08 * this.talk) * (1 - this.aim) - this.aim * 0.1, Math.sin(this.still * 1.7) * 0.05 * this.talk + this.call * 0.1);
     // arma: in mano o riposta sotto la giacca
     const g = this.gunMount, a = this.aim, h = this.hold * (1 - this.climb) * (1 - this.seat), rc = this.recoil;
     if (this.armed) {
@@ -403,6 +420,11 @@ export class Human {
       mix(sg * (0.42 + Math.sin(this.still * 9 + i) * 0.05), 0.5 + Math.sin(this.still * 12 + i * 2) * 0.12, 0.1, Math.max(this.long, this.air * 0.35 * (1 - h)));
       mix(sg * 0.16, 0.78 + Math.sin(this.still * 7 + i * Math.PI) * 0.17, 0.3, this.climb);
       mix(sg * 0.15, 0.14, 0.36, this.seat);
+      if (fl > 0.01) {
+        // stile libero: presa davanti, spinta sotto il corpo, recupero fuori dall'acqua; da fermi le mani remano piano
+        const a = ph + i * Math.PI, sn = Math.sin(a), row = this.still * 2.6 + i;
+        mix(sg * lerp(0.42 + Math.sin(row) * 0.1, 0.2 + Math.max(0, -sn) * 0.16, go), lerp(0.32, 0.46 + Math.cos(a) * 0.46, go), lerp(0.2 + Math.cos(row) * 0.08, 0.04 + sn * (sn > 0 ? 0.4 : 0.32), go), fl);
+      }
       if (!i) mix(-0.15, 0.66, 0.07, this.call);
       this.reach(i, t);
     }

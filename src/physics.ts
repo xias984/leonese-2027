@@ -43,11 +43,11 @@ export class Colliders {
     }
     return hit;
   }
-  /** Superficie calpestabile più alta sotto la quota y. */
-  top(x: number, z: number, y: number, r = 0.2) {
+  /** Superficie calpestabile più alta sotto la quota y. `pass`: ingombri da ignorare. */
+  top(x: number, z: number, y: number, r = 0.2, pass?: (b: Box) => boolean) {
     let t = -Infinity;
     for (const b of this.boxes)
-      if (x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r && b.y1 <= y + 0.45 && b.y1 > t) t = b.y1;
+      if (x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r && b.y1 <= y + 0.45 && b.y1 > t && !pass?.(b)) t = b.y1;
     return t;
   }
   ray(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, camera = false) {

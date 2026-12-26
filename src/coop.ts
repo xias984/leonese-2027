@@ -56,7 +56,9 @@ export class Buddy extends Actor {
     this.tag2.position.y = 2.2;
     this.root.add(this.hu.root, this.tag2);
   }
-  override center(o: V3) { return o.set(this.pos.x, this.pos.y + (this.flying ? 1.9 : this.crouched ? 0.75 : 1.25), this.pos.z); }
+  /** La fontana, se ci sta nuotando: dall'acqua sporge solo la testa. */
+  private get pond() { return this.fl & F.nuoto ? this.g.city0.fountain : undefined; }
+  override center(o: V3) { return o.set(this.pos.x, this.pond ? this.pond.level + 0.3 : this.pos.y + (this.flying ? 1.9 : this.crouched ? 0.75 : 1.25), this.pos.z); }
   /** I colpi dei nemici li subisce il telefono dell'amico, con la sua difficoltà e la sua corazza. */
   override hurt(d: number, from?: V3) { this.g.coop?.hurtFriend(d, from); }
   override knock() { /* la spinta la calcola il suo telefono */ }
@@ -76,7 +78,7 @@ export class Buddy extends Actor {
     this.yaw = dampAng(this.yaw, n?.yaw ?? 0, 14, dt);
     this.hu.root.rotation.y = this.yaw;
     const s = Math.sin(this.yaw), k = Math.cos(this.yaw), f = this.fl;
-    this.anim(this.hu, dt, this.vel.x * s + this.vel.z * k, -this.vel.x * k + this.vel.z * s, { aiming: !!(f & F.mira), pitch: this.pitch, crouch: !!(f & F.giu), air: !!(f & F.aria), swim: !!(f & F.nuoto), climb: !!(f & F.scala), dead: !!(f & F.terra), phone: !!(f & F.telefono), holster: !(f & F.mira) && !this.g.combat });
+    this.anim(this.hu, dt, this.vel.x * s + this.vel.z * k, -this.vel.x * k + this.vel.z * s, { aiming: !!(f & F.mira), pitch: this.pitch, crouch: !!(f & F.giu), air: !!(f & F.aria), swim: !!(f & F.nuoto), float: !!this.pond, climb: !!(f & F.scala), dead: !!(f & F.terra), phone: !!(f & F.telefono), holster: !(f & F.mira) && !this.g.combat });
   }
   gun(w: WeaponId) { if (w !== this.weapon) { this.weapon = w; this.hu.setGun(w); } }
 }

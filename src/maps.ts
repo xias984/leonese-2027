@@ -10,6 +10,13 @@ import { outward, siteAt, type Door, type Ladder } from './sites';
 
 export interface Parked { kind: CarKind; color: number; x: number; z: number; yaw: number }
 type Quads = { p: number[]; u: number[] };
+/** Fontana di piazza: vasca tonda in cui il giocatore nuota. Per nemici, passanti e auto resta l'ingombro pieno `box`. */
+export interface Fountain {
+  x: number; z: number;
+  /** Raggio dell'acqua e raggio esterno del bordo; quote del bordo e del pelo dell'acqua. */
+  r: number; out: number; rim: number; level: number;
+  box: Box;
+}
 export interface GameMap {
   kind: 'citta' | 'piscina' | 'interno';
   group: THREE.Group;
@@ -38,12 +45,16 @@ export interface GameMap {
   /** Porte dei negozi e scale verso i tetti. */
   doors: Door[];
   ladders: Ladder[];
+  /** Solo in città: la fontana di Piazza Leonardo, la stessa in ogni paese da conquistare. */
+  fountain?: Fountain;
   rebake(): void;
 }
 
 export const HELIPAD = v3(87, 0.35, -87);
 export const FORT = v3(-87, 0, -87);
 export const PIAZZA = v3(-29, 0, -29);
+/** Vasca della fontana: è scavata sotto il selciato, così un corpo intero ci sta dentro. `feet` è la quota dei piedi di chi galleggia. */
+const BASIN = { r: 5.5, out: 6.1, rim: 0.875, level: 0.7, feet: -0.75, floor: -1 };
 /** Luoghi delle attività: sul bordo strada, sempre liberi da auto parcheggiate. */
 export const SPOTS = {
   officina: v3(52.6, 0, 36), gara: v3(5.6, 0, 84), furto: v3(63.4, 0, 24), scorta: v3(-52.6, 0, -24), corriere: v3(-32, 0, 63.4),
@@ -403,8 +414,14 @@ class Builder {
       this.s.box('matte', 0x0c0d0e, 0.035, 0.035, l, m.x, m.y, m.z, [-Math.asin(d.y / l), Math.atan2(d.x, d.z), 0]);
     }
   }
-  plane(mat: THREE.Material, w: number, d: number, x: number, y: number, z: number, rep: number) {
-    const g = new THREE.PlaneGeometry(w, d);
+  /** Piano orizzontale; `hole` è un foro tondo in coordinate del mondo. */
+  plane(mat: THREE.Material, w: number, d: number, x: number, y: number, z: number, rep: number, hole?: { x: number; z: number; r: number }) {
+    let g: THREE.BufferGeometry;
+    if (hole) {
+      const q = new THREE.Shape([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => new THREE.Vector2((a * w) / 2, (b * d) / 2)));
+      q.holes.push(new THREE.Path().absarc(hole.x - x, z - hole.z, hole.r, 0, Math.PI * 2, true));
+      g = new THREE.ShapeGeometry(q, 24);
+    } else g = new THREE.PlaneGeometry(w, d);
     g.rotateX(-Math.PI / 2);
     const uv = g.attributes.uv, p = g.attributes.position;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (p.getX(i) + x) / rep, (p.getZ(i) + z) / rep);
@@ -414,7 +431,7 @@ class Builder {
     this.g.add(m);
     return m;
   }
-  finish(kind: 'citta' | 'piscina', bx: number, bz: number, o: Pick<GameMap, 'ground' | 'inWater' | 'place' | 'waters' | 'road' | 'signals'>, navBlock?: (x: number, z: number) => boolean): GameMap {
+  finish(kind: 'citta' | 'piscina', bx: number, bz: number, o: Pick<GameMap, 'ground' | 'inWater' | 'place' | 'waters' | 'road' | 'signals' | 'fountain'>, navBlock?: (x: number, z: number) => boolean): GameMap {
     const facadeMats = T.facades().map((f, i) => {
       const m = new THREE.MeshStandardMaterial({ map: f.map, emissiveMap: f.glow, emissive: 0xffffff, emissiveIntensity: 0.5, roughnessMap: f.surf, metalnessMap: f.surf, roughness: 1, metalness: 1, normalMap: this.fine ? f.normal : null });
       const W = this.walls[i];
@@ -480,8 +497,13 @@ export function buildCity(): GameMap {
   const asphalt = new THREE.MeshStandardMaterial({ map: as.map, roughnessMap: T.wetness(), roughness: 0.92, metalness: 0.03, normalMap: fine ? as.normal : null, normalScale: new THREE.Vector2(0.8, 0.8) });
   const paving = new THREE.MeshStandardMaterial({ map: pv.map, roughness: 0.88, normalMap: fine ? pv.normal : null });
   const concrete = new THREE.MeshStandardMaterial({ map: T.concrete(), roughness: 0.92 });
-  b.plane(asphalt, 260, 260, 0, 0, 0, 16);
-  s.box('matte', 0x5b5851, 262, 6, 262, 0, -3.06, 0);
+  // sotto la fontana strada, selciato e zoccolo della città sono forati: lì c'è la vasca
+  const pit = { x: PIAZZA.x, z: PIAZZA.z, r: BASIN.r + 0.2 };
+  b.plane(asphalt, 260, 260, 0, 0, 0, 16, pit);
+  {
+    const e = 131, x0 = pit.x - pit.r, x1 = pit.x + pit.r, z0 = pit.z - pit.r, z1 = pit.z + pit.r;
+    for (const [a, c, f, h] of [[-e, e, -e, z0], [-e, e, z1, e], [-e, x0, z0, z1], [x1, e, z0, z1]]) s.box('matte', 0x5b5851, c - a, 6, h - f, (a + c) / 2, -3.06, (f + h) / 2);
+  }
   for (const q of [-129.5, 129.5]) {
     s.box('matte', 0x7b776d, 260, 1, 0.6, 0, 0.5, q);
     s.box('matte', 0x7b776d, 0.6, 1, 260, q, 0.5, 0);
@@ -490,7 +512,7 @@ export function buildCity(): GameMap {
   // isolati e segnaletica
   for (const x of BC)
     for (const z of BC) {
-      b.plane(paving, 44, 44, x, 0.15, z, 5);
+      b.plane(paving, 44, 44, x, 0.15, z, 5, x === pit.x && z === pit.z ? pit : undefined);
       for (const q of [-22, 22]) {
         s.box('matte', 0x8d8a82, 44.3, 0.16, 0.3, x, 0.075, z + q);
         s.box('matte', 0x8d8a82, 0.3, 0.16, 44.3, x + q, 0.075, z);
@@ -661,12 +683,31 @@ export function buildCity(): GameMap {
       }
 
   // Piazza Leonardo
+  const pond = waterMat(0x2a93a5, 2, 0.6);
+  let fountain: Fountain;
   {
-    const { x, z } = PIAZZA;
+    const { x, z } = PIAZZA, { r: R, rim, level, floor } = BASIN;
     b.mrect('#50535a', x, z, 40, 40);
-    s.cyl('matte', 0x8f897b, 6, 6.3, 0.75, x, 0.5, z, undefined, 32);
-    s.cyl('gloss', 0x24414d, 5.5, 5.5, 0.06, x, 0.88, z, undefined, 32);
-    s.box('matte', 0x9a9484, 2.4, 3.4, 2.4, x, 1.85, z);
+    // vasca cava: parete esterna, bordo, interno piastrellato e pelo dell'acqua
+    const turn = (...q: [number, number][]) => new THREE.LatheGeometry(q.map(([a, h]) => new THREE.Vector2(a, h)), 48);
+    s.add('matte', turn([6.3, 0.1], [6, rim]), 0x8f897b, { p: [x, 0, z] });
+    s.add('matte', turn([6, rim], [R, rim]), 0x8f897b, { p: [x, 0, z] });
+    s.add('matte', turn([R, rim], [R, level - 0.04]), 0x8f897b, { p: [x, 0, z] });
+    const tile = new THREE.MeshStandardMaterial({ map: T.tiles(), roughness: 0.3, emissive: 0x0d6f80, emissiveIntensity: 0.35 });
+    const wall = turn([R, level], [R, floor]), uv = wall.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 12, uv.getY(i) * 0.6);
+    const wm = new THREE.Mesh(wall, tile);
+    wm.position.set(x, 0, z);
+    b.g.add(wm);
+    const bed = new THREE.CircleGeometry(R, 48).rotateX(-Math.PI / 2), bp = bed.attributes.position;
+    for (let i = 0; i < bp.count; i++) bed.attributes.uv.setXY(i, bp.getX(i) / 2.9, bp.getZ(i) / 2.9);
+    const bm = new THREE.Mesh(bed, tile);
+    bm.position.set(x, floor, z);
+    bm.receiveShadow = true;
+    const top = new THREE.Mesh(new THREE.CircleGeometry(R, 48).rotateX(-Math.PI / 2), pond);
+    top.position.set(x, level, z);
+    b.g.add(bm, top);
+    s.box('matte', 0x9a9484, 2.4, 3.55 - floor, 2.4, x, (3.55 + floor) / 2, z);
     s.box('matte', 0x84806f, 2.9, 0.35, 2.9, x, 3.6, z);
     // leone di bronzo, simbolo di Leonese
     s.cap('metal', 0x6b5227, 0.55, 1.5, x, 5.05, z, [Math.PI / 2, 0, 0]);
@@ -678,7 +719,7 @@ export function buildCity(): GameMap {
       s.cyl('metal', 0x6b5227, 0.2, 0.2, 1.3, x + a, 4.35, z - 0.8);
     }
     s.cyl('metal', 0x6b5227, 0.05, 0.07, 1.6, x, 5.6, z - 1.7, [-0.7, 0, 0]);
-    b.solid(x, z, 11.6, 11.6, 0.9);
+    fountain = { x, z, r: R, out: BASIN.out, rim, level, box: b.solid(x, z, 11.6, 11.6, 0.9) };
     b.solid(x, z, 2.6, 2.6, 6.4);
     for (const [a, c] of [[-14, -14], [14, -14], [-14, 14], [14, 14]]) {
       s.box('matte', 0x857f72, 4, 0.8, 4, x + a, 0.55, z + c);
@@ -833,12 +874,14 @@ export function buildCity(): GameMap {
 
   b.streetStuff();
   const inBlock = (x: number, z: number) => BC.some((c) => Math.abs(x - c) < HB) && BC.some((c) => Math.abs(z - c) < HB);
+  const inPond = (x: number, z: number) => Math.hypot(x - PIAZZA.x, z - PIAZZA.z) < BASIN.r;
   const map = b.finish('citta', 124, 124, {
-    waters: [sea],
+    waters: [sea, pond],
     road: asphalt,
     signals,
-    inWater: () => false,
-    ground: (x, z) => (Math.abs(x - HELIPAD.x) < 10 && Math.abs(z - HELIPAD.z) < 10 ? 0.35 : inBlock(x, z) ? 0.16 : 0),
+    fountain,
+    inWater: inPond,
+    ground: (x, z) => (inPond(x, z) ? BASIN.feet : Math.abs(x - HELIPAD.x) < 10 && Math.abs(z - HELIPAD.z) < 10 ? 0.35 : inBlock(x, z) ? 0.16 : 0),
     place(x, z) {
       const i = BC.findIndex((c) => Math.abs(x - c) < HB), j = BC.findIndex((c) => Math.abs(z - c) < HB);
       if (i >= 0 && j >= 0) return ZONE[`${i},${j}`] ?? ['Quartiere Bastione', 'Città Vecchia', 'Quartiere Mercato', 'Borgo Marinaro'][j];

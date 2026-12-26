@@ -151,8 +151,8 @@ export class FX {
   dust(p: V3, n = 4) {
     for (let i = 0; i < n; i++) this.smoke.emit(p.x, p.y, p.z, rand(-0.8, 0.8), rand(0.2, 1.2), rand(-0.8, 0.8), 0.42, 0.39, 0.35, 0.3, 0.2, rand(0.5, 1), 0.9);
   }
-  splash(p: V3, n = 14, k = 1) {
-    for (let i = 0; i < n; i++) this.smoke.emit(p.x + rand(-0.5, 0.5) * k, -0.2, p.z + rand(-0.5, 0.5) * k, rand(-2, 2) * k, rand(2, 6) * k, rand(-2, 2) * k, 0.75, 0.92, 0.96, 0.6, rand(0.1, 0.3) * k, rand(0.5, 1), 0.3, 11);
+  splash(p: V3, n = 14, k = 1, y = -0.2) {
+    for (let i = 0; i < n; i++) this.smoke.emit(p.x + rand(-0.5, 0.5) * k, y, p.z + rand(-0.5, 0.5) * k, rand(-2, 2) * k, rand(2, 6) * k, rand(-2, 2) * k, 0.75, 0.92, 0.96, 0.6, rand(0.1, 0.3) * k, rand(0.5, 1), 0.3, 11);
   }
   trail(p: V3, color = 0xffa040, sm = true) {
     _c.set(color);

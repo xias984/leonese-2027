@@ -44,6 +44,8 @@ Costruisci un gioco 3D WebGL completo, giocabile e pronto per GitHub Pages (`bas
 - **Prestazioni:** la città si costruisce una volta sola, le risorse si liberano a ogni cambio scena e la qualità scende da sola se il frame rate cala.
 - **iPhone/iPad in Safari:** suggerimento chiudibile per aggiungere il gioco alla schermata Home.
 
+- **Fontana della piazza principale:** quando il giocatore è nella piazza principale di un paese da conquistare, dentro la fontana, deve nuotare nell'acqua. L'acqua galleggia: il personaggio è dentro la fontana e non cammina sopra l'acqua.
+
 ## Terzo giro: linguaggio, incidenti e co-op
 - **Linguaggio:** dialoghi, scenette, telefono e battute delle gang (`src/barks.ts`) volgari in stile GTA, storia invariata.
 - **Incidenti** (`src/props.ts`, `src/dents.ts`): lampioni, semafori, cestini, idranti, panchine, casse, fioriere, barriere, cassonetti, muretti e vetrine si piegano, volano o si rompono; carrozzeria deformata, scintille e pezzi. Tutto a numero fisso e riciclato: gli oggetti lontani dai giocatori tornano al loro posto.

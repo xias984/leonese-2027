@@ -6,6 +6,8 @@ import { Civil } from './civil';
 import { Human } from './human';
 import { leoFit } from './looks';
 import { fallDamage, rules, SAFE_FALL } from './rules';
+import type { Fountain } from './maps';
+import type { Box } from './physics';
 import type { Ladder } from './sites';
 import { heliModel } from './models';
 import { angDiff, clamp, damp, dampAng, dist2D, rand, v3, type V3 } from './util';
@@ -16,6 +18,8 @@ import { followHeli } from './coop';
 /** Azione disponibile in questo momento: un solo tasto (E o il pulsante giallo) per tutto. */
 export interface Use { label: string; run: () => void }
 const ease = (t: number) => t * t * (3 - 2 * t);
+/** Metri liberi attorno a chi nuota disteso nella fontana. */
+const REACH = 0.9;
 
 /** Elicottero pilotabile. È un veicolo: subisce danni attraverso il giocatore. */
 export class Heli {
@@ -326,7 +330,9 @@ export class Player extends Actor {
     sfx.reload();
   }
   override center(o: V3) {
-    const p = this.vehicle ? this.vehicle.pos : this.ride ? this.ride.pos : this.pos;
+    const p = this.vehicle ? this.vehicle.pos : this.ride ? this.ride.pos : this.pos, b = this.swim ? this.g.map.fountain : undefined;
+    // a nuoto nella fontana sporge solo la testa: è lì che i nemici guardano e mirano
+    if (b) return o.set(p.x, b.level + 0.3, p.z);
     return o.set(p.x, p.y + (this.vehicle ? 1.9 : this.crouched ? 0.75 : 1.25), p.z);
   }
   /** `raw`: danno già calcolato per la difficoltà (cadute), senza corazza. */
@@ -605,6 +611,12 @@ export class Player extends Actor {
   update(dt: number) {
     const g = this.g, i = g.input, map = g.map, p = this.pos;
     this.sinceHurt += dt;
+    const pond = map.fountain;
+    if (pond && (this.dead || this.down > 0) && map.inWater(p.x, p.z)) {
+      // privo di sensi nella fontana: il corpo resta a galla
+      p.y = damp(p.y, pond.level - 0.3, 4, dt);
+      this.root.position.copy(p);
+    }
     if (this.dead) {
       this.hu.update(dt, 0, 0, { dead: true });
       this.spot.intensity = 0;
@@ -643,7 +655,8 @@ export class Player extends Actor {
     this.r = 0.38; this.h = this.crouched ? 1.15 : 1.8; this.flying = false;
     this.heal(dt);
 
-    this.swim = map.inWater(p.x, p.z) && p.y < -0.3;
+    this.swim = map.inWater(p.x, p.z) && (pond ? p.y < pond.level - 0.7 && this.vy <= 0 : p.y < -0.3);
+    const float = this.swim && !!pond;
     this.stun -= dt;
     this.aiming = i.btn[2] && !this.swim && !g.inside;
     if (i.hit('KeyC')) this.crouched = !this.crouched;
@@ -660,15 +673,29 @@ export class Player extends Actor {
     p.x += (this.vel.x + this.push.x) * dt;
     p.z += (this.vel.z + this.push.z) * dt;
     this.push.multiplyScalar(Math.exp(-5 * dt));
-    map.col.resolve(p, this.r, this.h, 0.42);
+    // chi nuota è disteso: tiene testa e braccia lontane dal basamento del leone
+    map.col.resolve(p, float ? REACH : this.r, this.h, 0.42, false, this.hollow);
+    if (pond) this.brim(pond, dt);
     p.x = clamp(p.x, -map.bx, map.bx);
     p.z = clamp(p.z, -map.bz, map.bz);
 
-    const ground = Math.max(map.ground(p.x, p.z), map.col.top(p.x, p.z, p.y, this.r * 0.6));
+    let ground = Math.max(map.ground(p.x, p.z), map.col.top(p.x, p.z, p.y, this.r * 0.6, this.hollow));
+    if (pond) {
+      const dx = p.x - pond.x, dz = p.z - pond.z, d = Math.hypot(dx, dz), m = this.r * 0.6;
+      if (d > pond.r - m && d < pond.out + m && pond.rim <= p.y + 0.45) ground = Math.max(ground, pond.rim);
+      // nuotando contro il bordo ci si issa fuori: vale uguale per tastiera e joystick
+      if (float && this.grounded && Math.hypot(f, s) > 0.25 && d > pond.r - REACH - 0.12 && dx * wx + dz * wz > 0.6 * d * Math.hypot(wx, wz)) {
+        this.vy = 8;
+        this.grounded = false;
+        this.vel.set((dx / d) * 4.5, 0, (dz / d) * 4.5);
+        g.fx.splash(p, 12, 0.8, pond.level);
+        sfx.splash();
+      }
+    }
     if (i.hit('Space') && this.grounded && !this.swim && this.stun <= 0 && !g.inside) { this.vy = 6.6; this.grounded = false; this.crouched = false; }
     if (this.grounded) {
       this.fallTop = p.y;
-      if (p.y - ground > 0.5 && !map.inWater(p.x, p.z)) { this.grounded = false; this.vy = 0; }
+      if (p.y - ground > 0.5 && (pond || !map.inWater(p.x, p.z))) { this.grounded = false; this.vy = 0; }
       else p.y = damp(p.y, ground, 14, dt);
     } else {
       this.vy = Math.max(-45, this.vy - 18 * dt);
@@ -677,13 +704,18 @@ export class Player extends Actor {
       if (p.y <= ground && this.vy <= 0) {
         p.y = ground;
         this.grounded = true;
-        if (map.inWater(p.x, p.z)) { g.fx.splash(p, 20); sfx.splash(); }
+        if (map.inWater(p.x, p.z)) { g.fx.splash(p, 20, 1, pond?.level); sfx.splash(); }
         else this.landed(this.fallTop - p.y);
         this.vy = 0;
         if (this.dead || this.down > 0) return;
       }
     }
-    if (this.swim && (this.stepT -= dt) <= 0 && Math.hypot(this.vel.x, this.vel.z) > 1) { this.stepT = 0.4; g.fx.splash(p, 5, 0.6); }
+    if (this.swim && (this.stepT -= dt) <= 0 && Math.hypot(this.vel.x, this.vel.z) > 1) {
+      this.stepT = 0.4;
+      // nella fontana gli schizzi li fanno i piedi: il corpo sott'acqua deve restare in vista
+      if (pond) g.fx.splash(v3(p.x - Math.sin(this.face), 0, p.z - Math.cos(this.face)), 5, 0.45, pond.level);
+      else g.fx.splash(p, 5, 0.6);
+    }
 
     // armi
     if (!g.inside) this.choose();
@@ -704,15 +736,25 @@ export class Player extends Actor {
     this.turn = damp(this.turn, clamp(angDiff(f0, this.face) / Math.max(dt, 0.004) / 4, -1, 1), 7, dt);
     const c = Math.cos(this.face), q = Math.sin(this.face);
     this.hu.update(dt, this.vel.x * q + this.vel.z * c, -this.vel.x * c + this.vel.z * q, {
-      aiming: armed, pitch: this.pitch, crouch: this.crouched, air: !this.grounded, swim: this.swim, turn: this.turn, drop: this.fallTop - p.y, phone: this.calling,
+      aiming: armed, pitch: this.pitch, crouch: this.crouched, air: !this.grounded && !float, swim: this.swim, float, turn: this.turn, drop: this.fallTop - p.y, phone: this.calling,
       seat: !!this.glide && this.glide.t < 0.35, holster: !armed && !g.combat && this.sinceShot > 4,
     });
     this.place(dt);
     this.root.rotation.y = this.face;
 
     this.spot.intensity = damp(this.spot.intensity, this.torch ? 190 : 0, 20, dt);
-    this.spot.position.set(p.x - fz * 0.25, p.y + (this.crouched ? 1 : 1.5), p.z + fx * 0.25).addScaledVector(v3(fx, 0, fz), 0.45);
+    this.spot.position.set(p.x - fz * 0.25, p.y + (this.crouched ? 1 : float ? 2.1 : 1.5), p.z + fx * 0.25).addScaledVector(v3(fx, 0, fz), 0.45);
     this.spot.target.position.copy(this.aimPoint);
+  }
+  /** L'ingombro pieno della fontana vale per tutti tranne che per Leonardo: per lui la vasca è cava. */
+  private hollow = (b: Box) => b === this.g.map.fountain?.box;
+  /** Bordo tondo della vasca: lo si supera solo dall'alto, saltando. */
+  private brim(b: Fountain, dt: number) {
+    const p = this.pos, dx = p.x - b.x, dz = p.z - b.z, d = Math.hypot(dx, dz);
+    if (p.y + 0.42 >= b.rim || d < 0.01) return;
+    const k = d > (b.r + b.out) / 2 ? Math.max(d, b.out + this.r) : Math.min(d, b.r - this.r, Math.max(b.r - REACH, d - 5 * dt));
+    p.x = b.x + (dx / d) * k;
+    p.z = b.z + (dz / d) * k;
   }
   private heal(dt: number) {
     const r = rules();
@@ -877,13 +919,14 @@ export class Player extends Actor {
     } else {
       const lying = this.dead || this.down > 0;
       this.shoulder = damp(this.shoulder, this.aiming ? 0.62 : 0.5, 8, dt);
-      this.eye = damp(this.eye, lying ? 0.8 : this.crouched ? 1.2 : this.swim ? 1.75 : 1.62, 9, dt);
+      const float = this.swim && !!g.map.fountain;
+      this.eye = damp(this.eye, lying ? 0.8 : this.crouched ? 1.2 : float ? 2.4 : this.swim ? 1.75 : 1.62, 9, dt);
       // la scivolata del modello non deve trascinare la visuale: ci pensa lo scarto smorzato qui sotto
       const b = this.glide ? this.pos : this.root.position;
       pivot = v3(b.x, b.y + this.eye, b.z);
       const sd = Math.min(this.shoulder, g.map.col.ray(pivot.x, pivot.y, pivot.z, right.x, 0, right.z, 1, true) - 0.2);
       pivot.addScaledVector(right, sd);
-      want = lying ? 5 : this.aiming ? 1.7 : g.inside ? 3.7 : this.climb ? 4.6 : 3.4;
+      want = lying ? 5 : this.aiming ? 1.7 : g.inside ? 3.7 : this.climb ? 4.6 : float ? 4.2 : 3.4;
       if (this.aiming) fov = 46;
       else if (Math.hypot(this.vel.x, this.vel.z) > 6) fov = 67;
     }
