@@ -2,10 +2,11 @@ import { OUTFITS, type Outfit } from './human';
 import { save } from './weapons';
 
 export interface Look { id: string; name: string; desc: string; cost: number; fit: Outfit }
-const L = OUTFITS.leonardo;
+/** Gli altri vestiti cambiano solo gli abiti: testa pelata e volto restano quelli di Leonardo. */
+const L: Outfit = { ...OUTFITS.leonardo, emo: false, coat: true, chain: true };
 /** Guardaroba di Leonardo. */
 export const LOOKS: Look[] = [
-  { id: 'classico', name: 'Cappotto del boss', desc: 'Nero, sciarpa rossa, catena d\'oro. Non passa mai di moda.', cost: 0, fit: L },
+  { id: 'classico', name: 'Cappotto del boss', desc: 'Nero, sciarpa rossa, catena d\'oro. Non passa mai di moda.', cost: 0, fit: OUTFITS.leonardo },
   { id: 'neon', name: 'Piumino Notte Neon', desc: 'Trapuntato, con filo di luce ambra. Ti vedono arrivare, ed è il bello.', cost: 900, fit: { ...L, id: 'leo-neon', top: 0x14161b, trim: 0x2a2e37, pants: 0x22252c, boots: 0xe6e2d8, coat: false, scarf: undefined, puffer: true, led: 0xffa62e, shades: 0xffa62e } },
   { id: 'porto', name: 'Tuta del Porto', desc: 'Tecnica, impermeabile, comoda per correre sui tetti.', cost: 700, fit: { ...L, id: 'leo-porto', top: 0x2f5a6b, trim: 0x1d3641, pants: 0x1c2025, boots: 0xf0a63a, coat: false, scarf: undefined, head: 'cuffie', headColor: 0xf0a63a, led: 0x58d8ff } },
   { id: 'gala', name: 'Completo da gala', desc: 'Crema con cravatta bordeaux. Per le trattative importanti.', cost: 1800, fit: { ...L, id: 'leo-gala', top: 0xd6cdbb, trim: 0xa89c84, pants: 0xcfc5b2, boots: 0x3a2412, scarf: undefined, tie: 0x7c1c28 } },

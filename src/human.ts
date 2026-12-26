@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { cached, clamp, lerp, v3 } from './util';
+import { leoPart } from './leonardo';
 import { GUN_LEN, gunModel } from './models';
 import type { WeaponId } from './weapons';
 
@@ -11,7 +12,7 @@ export interface Outfit {
   trim: number;
   pants: number;
   boots: number;
-  head: 'capelli' | 'rasato' | 'berretta' | 'cuffie' | 'cappuccio' | 'cappello' | 'coda' | 'visiera';
+  head: 'capelli' | 'pelato' | 'rasato' | 'berretta' | 'cuffie' | 'cappuccio' | 'cappello' | 'coda' | 'visiera';
   headColor?: number;
   scarf?: number;
   band?: number;
@@ -30,12 +31,17 @@ export interface Outfit {
   tie?: number;
   bulk?: number;
   scale?: number;
+  /** Leonardo: testa pelata, volto scolpito e braccia incrociate da fermo. */
+  leo?: boolean;
+  /** Maglia emo a righe con la toppa sul petto (solo Leonardo). */
+  emo?: boolean;
 }
 
 const base = { skin: 0xc08a66, hair: 0x1c1410, boots: 0x15120f };
 export const OUTFITS = {
+  // il protagonista, dal disegno di Leonardo Sacchi: forma in leonardo.ts; `scarf` è il colore dello scollo
+  leonardo: { ...base, id: 'leo', leo: true, emo: true, top: 0x6b4423, trim: 0x8b1e1e, pants: 0x0a0a0a, boots: 0x0a0a0a, head: 'pelato', scarf: 0x8b1e1e } as Outfit,
   // la Nova Leone: cappotti scuri e piumini con un filo di luce ambra
-  leonardo: { ...base, id: 'leo', top: 0x1d1f26, trim: 0x34363f, pants: 0x202229, boots: 0x2a1c14, head: 'capelli', scarf: 0x8c1f1c, coat: true, chain: true } as Outfit,
   socio: { ...base, id: 'ally', top: 0x2b2d34, trim: 0x44474f, pants: 0x1f2126, boots: 0xd8d4c8, head: 'berretta', headColor: 0xc9822a, puffer: true, led: 0xffa62e } as Outfit,
   socio2: { ...base, id: 'ally2', skin: 0x7d5238, top: 0xb98a3c, trim: 0x6a4d1e, pants: 0x25272c, boots: 0xe6e2d8, head: 'cuffie', headColor: 0x16181b, puffer: true, chain: true } as Outfit,
   // gli Zero9: tute tecniche nere, neon acido, occhiali smart
@@ -58,6 +64,7 @@ export const OUTFITS = {
 function part(o: Outfit, name: string): THREE.Group {
   const k = o.bulk ?? 1;
   return cached(`h:${o.id}:${name}`, (s) => {
+    if (o.leo && leoPart(s, o, name)) return;
     switch (name) {
       case 'pelvis':
         s.rbox('cloth', o.pants, 0.33 * k, 0.22, 0.22 * k, 0, 0, 0, 0.08);
@@ -109,30 +116,36 @@ function part(o: Outfit, name: string): THREE.Group {
         break;
       }
       case 'head': {
-        s.sph('skin', o.skin, 0.112, 0, 0.13, 0.005, [0.86, 1.12, 1], 18);
-        s.rbox('skin', o.skin, 0.125, 0.09, 0.13, 0, 0.055, 0.03, 0.04);
-        s.cyl('skin', o.skin, 0.01, 0.018, 0.045, 0, 0.115, 0.115, [-0.25, 0, 0], 8);
-        for (const x of [-1, 1]) {
-          s.sph('skin', o.skin, 0.024, x * 0.1, 0.12, 0, [0.5, 1.2, 0.9], 8);
-          s.sph('gloss', 0xe6e2da, 0.0145, x * 0.038, 0.142, 0.099, [1, 0.62, 0.6], 8);
-          s.sph('gloss', 0x1a100a, 0.008, x * 0.038, 0.142, 0.107, undefined, 6);
-          s.box('cloth', o.hair, 0.04, 0.01, 0.014, x * 0.038, 0.166, 0.106, [0, x * 0.2, -x * 0.12]);
+        if (!o.leo) {
+          s.sph('skin', o.skin, 0.112, 0, 0.13, 0.005, [0.86, 1.12, 1], 18);
+          s.rbox('skin', o.skin, 0.125, 0.09, 0.13, 0, 0.055, 0.03, 0.04);
+          s.cyl('skin', o.skin, 0.01, 0.018, 0.045, 0, 0.115, 0.115, [-0.25, 0, 0], 8);
+          for (const x of [-1, 1]) {
+            s.sph('skin', o.skin, 0.024, x * 0.1, 0.12, 0, [0.5, 1.2, 0.9], 8);
+            s.sph('gloss', 0xe6e2da, 0.0145, x * 0.038, 0.142, 0.099, [1, 0.62, 0.6], 8);
+            s.sph('gloss', 0x1a100a, 0.008, x * 0.038, 0.142, 0.107, undefined, 6);
+            s.box('cloth', o.hair, 0.04, 0.01, 0.014, x * 0.038, 0.166, 0.106, [0, x * 0.2, -x * 0.12]);
+          }
+          s.box('skin', 0x8a5545, 0.048, 0.009, 0.01, 0, 0.066, 0.099);
+          if (o.id === 'baron' || o.beard) s.rbox('cloth', o.hair, 0.128, 0.065, 0.12, 0, 0.032, 0.028, 0.03);
         }
-        s.box('skin', 0x8a5545, 0.048, 0.009, 0.01, 0, 0.066, 0.099);
-        if (o.id === 'leo' || o.id === 'baron' || o.beard) s.rbox('cloth', o.hair, 0.128, 0.065, 0.12, 0, 0.032, 0.028, 0.03);
         if (o.mask !== undefined) s.sph('cloth', o.mask, 0.12, 0, 0.075, 0.012, [0.88, 0.72, 1], 14);
-        if (o.head === 'capelli') {
+        // sotto cuffie e berretta Leonardo resta pelato
+        const under = (r: number, y: number, z: number, k: [number, number, number], seg: number) => { if (!o.leo) s.sph('cloth', o.hair, r, 0, y, z, k, seg); };
+        if (o.head === 'pelato') {
+          // niente capelli
+        } else if (o.head === 'capelli') {
           s.sph('cloth', o.hair, 0.12, 0, 0.165, -0.018, [0.92, 0.95, 1.02], 16);
           s.sph('cloth', o.hair, 0.09, 0.02, 0.232, 0.035, [1.05, 0.5, 0.95], 12);
           s.rbox('cloth', o.hair, 0.18, 0.11, 0.09, 0, 0.09, -0.07, 0.04);
         } else if (o.head === 'rasato') {
           s.sph('cloth', o.hair, 0.114, 0, 0.15, -0.016, [0.9, 0.96, 1], 16);
         } else if (o.head === 'cuffie') {
-          s.sph('cloth', o.hair, 0.12, 0, 0.163, -0.018, [0.92, 0.96, 1.02], 16);
+          under(0.12, 0.163, -0.018, [0.92, 0.96, 1.02], 16);
           s.add('gloss', new THREE.TorusGeometry(0.124, 0.012, 6, 18, Math.PI), o.headColor!, { p: [0, 0.14, -0.005] });
           for (const x of [-1, 1]) s.cyl('gloss', o.headColor!, 0.042, 0.042, 0.035, x * 0.115, 0.125, 0, [0, 0, Math.PI / 2], 14);
         } else if (o.head === 'berretta') {
-          s.sph('cloth', o.hair, 0.116, 0, 0.12, -0.02, [0.92, 0.9, 1], 14);
+          under(0.116, 0.12, -0.02, [0.92, 0.9, 1], 14);
           s.sph('cloth', o.headColor!, 0.126, 0, 0.195, -0.012, [0.95, 0.86, 1.02], 16);
           s.cyl('cloth', o.headColor!, 0.124, 0.126, 0.05, 0, 0.178, -0.008, undefined, 18);
         } else if (o.head === 'cappello') {
@@ -227,6 +240,9 @@ export class Human {
   private call = 0;
   private talk = 0;
   private panic = 0;
+  /** Braccia incrociate (solo Leonardo): da quanto è fermo e peso della posa. */
+  private rest = 0;
+  private fold = 0;
   private cell: THREE.Group | null = null;
   private casts = true;
 
@@ -247,11 +263,11 @@ export class Human {
     this.torso.position.y = 0.07;
     this.torso.add(part(o, 'torso'));
     this.pelvis.add(this.torso);
-    this.head.position.y = 0.6;
+    this.head.position.y = o.leo ? 0.589 : 0.6;
     this.head.add(part(o, 'head'));
     this.torso.add(this.head);
     for (const x of [-1, 1]) {
-      const u = part(o, 'upper'), l = part(o, 'lower');
+      const u = part(o, 'upper'), l = part(o, o.leo && o.emo && !o.puffer && x > 0 ? 'lower2' : 'lower');
       l.position.y = -A;
       u.add(l);
       const s = v3(x * 0.222 * k, 0.45, 0);
@@ -289,24 +305,32 @@ export class Human {
     this.gunMount.updateWorldMatrix(true, false);
     return this.gunMount.localToWorld(out.set(0, 0.07, this.gunLen));
   }
-  private reach(i: number, t: THREE.Vector3) {
+  private reach(i: number, t: THREE.Vector3, f = 0) {
     const a = this.arms[i];
     _d.copy(t).sub(a.s);
     const L = clamp(_d.length(), 0.12, A + B - 0.005);
     _d.normalize();
-    _p.set(i ? 0.6 : -0.6, -1, -0.25);
+    // a braccia incrociate i gomiti stanno davanti al corpo
+    _p.set(i ? 0.6 : -0.6, lerp(-1, -0.75, f), lerp(-0.25, 0.4, f));
     _p.addScaledVector(_d, -_p.dot(_d)).normalize();
     const c = clamp((A * A + L * L - B * B) / (2 * A * L), -1, 1);
     _e.copy(_d).multiplyScalar(c).addScaledVector(_p, Math.sqrt(1 - c * c));
     a.u.quaternion.copy(_q1.setFromUnitVectors(DOWN, _e));
     _p.copy(a.s).addScaledVector(_d, L).sub(_e.multiplyScalar(A).add(a.s)).normalize();
     a.l.quaternion.copy(_q1.invert()).multiply(_q2.setFromUnitVectors(DOWN, _p));
+    if (f) a.l.rotateY((i ? -1 : 1) * Math.PI * 0.5 * f);
   }
   /** fwd/side: velocità locale in m/s. */
   update(dt: number, fwd: number, side: number, opt: Motion = {}) {
     if (opt.dead) {
       this.dead = Math.min(1, this.dead + dt * 1.9);
       if (this.float) { this.float = 0; this.body.position.z = 0; }
+      this.rest = 0;
+      if (this.fold) {
+        // le braccia si aprono cadendo
+        this.fold = Math.max(0, this.fold - dt * 4);
+        for (const i of [0, 1]) this.reach(i, this.cross(i, _t.set(i ? 0.29 : -0.29, -0.06, 0.05), this.fold), this.fold);
+      }
       // ci si affloscia, si cade, un piccolo rimbalzo a terra
       const d = this.dead, e = d * d * (3 - 2 * d), b = Math.sin(clamp((d - 0.72) / 0.28, 0, 1) * Math.PI) * 0.05;
       this.body.rotation.set(-e * 1.5 + b, 0, this.fall * e * 0.25);
@@ -346,6 +370,13 @@ export class Human {
     this.panic = to(this.panic, opt.panic, 8);
     this.land = to(this.land, 0, 6.5);
     this.recoil = to(this.recoil, 0, 13);
+    if (this.o.leo) {
+      // solo da fermo e a mani libere: ogni altra azione le scioglie subito
+      const calm = Math.hypot(fwd, side) < 0.25 && !(this.armed && !opt.holster) && !opt.aiming && !opt.crouch && !opt.air && !opt.swim && !opt.float && !opt.seat && !opt.climb && !opt.phone && !opt.talk && !opt.panic;
+      this.rest = calm ? this.rest + dt : 0;
+      this.fold = to(this.fold, this.rest > 0.7, calm ? 4.5 : 15);
+      if (!calm && this.fold < 0.004) this.fold = 0;
+    }
     this.still += dt;
     const sp = this.v, go = smooth(sp, 0.12, 1.2), idle = 1 - go;
     this.phase += dt * lerp(1.4, 3 + sp * 1.35, go) * (1 - this.swim * 0.3) * (1 - this.air * 0.7);
@@ -391,7 +422,7 @@ export class Human {
     // sguardo che vaga, cenni del capo quando parla
     this.lookX = to(this.lookX, idle * (1 - this.talk) * Math.sin(this.still * 0.37) * Math.sin(this.still * 0.23) * 0.5, 3);
     const nod = Math.sin(this.still * 7.3) * 0.05 + Math.sin(this.still * 3.1) * 0.05;
-    this.head.rotation.set(lerp(-run * 0.15, -pitch * 0.25, this.aim) + nod * this.talk - this.climb * 0.3 - fl * go * 0.75, (this.lookX + Math.sin(this.still * 2.2) * 0.08 * this.talk) * (1 - this.aim) - this.aim * 0.1, Math.sin(this.still * 1.7) * 0.05 * this.talk + this.call * 0.1);
+    this.head.rotation.set(lerp(-run * 0.15, -pitch * 0.25, this.aim) + nod * this.talk - this.climb * 0.3 - fl * go * 0.75 + this.fold * 0.06, (this.lookX + Math.sin(this.still * 2.2) * 0.08 * this.talk) * (1 - this.aim) - this.aim * 0.1, Math.sin(this.still * 1.7) * 0.05 * this.talk + this.call * 0.1);
     // arma: in mano o riposta sotto la giacca
     const g = this.gunMount, a = this.aim, h = this.hold * (1 - this.climb) * (1 - this.seat), rc = this.recoil;
     if (this.armed) {
@@ -426,7 +457,9 @@ export class Human {
         mix(sg * lerp(0.42 + Math.sin(row) * 0.1, 0.2 + Math.max(0, -sn) * 0.16, go), lerp(0.32, 0.46 + Math.cos(a) * 0.46, go), lerp(0.2 + Math.cos(row) * 0.08, 0.04 + sn * (sn > 0 ? 0.4 : 0.32), go), fl);
       }
       if (!i) mix(-0.15, 0.66, 0.07, this.call);
-      this.reach(i, t);
+      // un braccio parte prima dell'altro, così le mani non si attraversano
+      const cr = this.fold && smooth(this.fold, i ? 0.12 : 0, i ? 1 : 0.8);
+      this.reach(i, this.cross(i, t, cr), cr);
     }
     if (opt.phone && !this.cell) {
       this.cell = cached('cell', (s) => { s.rbox('gloss', 0x0b0c0e, 0.018, 0.15, 0.075, 0, 0, 0, 0.008); s.box('glow', 0x9fd8ff, 0.004, 0.13, 0.062, 0.01, 0, 0, undefined, 0.9); });
@@ -435,6 +468,12 @@ export class Human {
       this.torso.add(this.cell);
     }
     if (this.cell) this.cell.visible = this.call > 0.6;
+  }
+  /** Avvicina la mano alla posa a braccia incrociate: una sopra il bicipite, l'altra infilata sotto. */
+  private cross(i: number, t: THREE.Vector3, f: number) {
+    if (!f) return t;
+    const br = Math.sin(this.still * 1.6) * 0.003;
+    return t.lerp(i ? _u.set(-0.115, 0.225 + br, 0.2) : _u.set(0.1, 0.175 + br, 0.155), f);
   }
   sit() {
     this.legs.forEach((l) => { l.t.rotation.x = -1.4; l.s.rotation.x = 1.4; });

@@ -82,7 +82,8 @@ export class Intro {
     const u = g.stage.grade.uniforms;
     u.sepia.value = lerp(u.sepia.value, c.sepia, 1 - Math.exp(-4 * dt));
     u.hurt.value = 0;
-    this.cast.forEach((h) => h.update(dt, 0, 0));
+    // Leonardo, davanti a tutti, sta a braccia incrociate
+    this.cast.forEach((h, n) => h.update(dt, 0, 0, { holster: !n }));
     g.stage.update(dt, this.i === 3 ? P : a, g.map);
     sfx.music(true);
   }
