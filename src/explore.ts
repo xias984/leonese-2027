@@ -17,18 +17,18 @@ export const FIND: Record<FindKind, { icon: string; color: string; one: string; 
 const REWARD: Record<FindKind, number> = { leone: 150, segreto: 400, vista: 500 };
 
 const SECRETS: [name: string, x: number, z: number, text: string][] = [
-  ['Il cortile del 2009', -29, -102, 'Qui quei bastardi mi rubavano la merenda. Adesso c\'è una targa col mio nome. E una panchina, cazzo, comodissima.'],
-  ['La prima cassa', 44, -87, 'La mia prima base: tre assi, un chiodo e un cartello con scritto "Fuori dai coglioni".'],
-  ['Radio Nova', -87, -44, 'L\'antenna pirata di Mara. Di notte trasmette liscio e insulti a quello stronzo di Ferro.'],
+  ['Il cortile del 2009', -29, -102, 'Qui quei bastardi mi rubavano la merenda. Adesso c\'è una targa col mio nome. E una panchina comodissima.'],
+  ['La prima cassa', 44, -87, 'La mia prima base: tre assi, un chiodo e un cartello con scritto "Fuori dai piedi".'],
+  ['Radio Nova', -87, -44, 'L\'antenna pirata di Mara. Di notte trasmette liscio e insulti a Ferro.'],
   ['La moneta nella fontana', -21, -21, 'A nove anni ho lanciato una moneta chiedendo il mondo intero. Ci stiamo lavorando.'],
   ['Il murale nascosto', 29, -44, 'Un leone alto tre piani. L\'artista non ha mai firmato, ma ha lo stesso zainetto di Nico.'],
-  ['L\'orologio fermo', 102, -29, 'Segna sempre le 20:27. Tano dice che è rotto. Io dico che è un segno, cazzo.'],
+  ['L\'orologio fermo', 102, -29, 'Segna sempre le 20:27. Tano dice che è rotto. Io dico che è un segno.'],
   ['La porta senza casa', -102, 29, 'Una porta, nessun muro. I ragazzi la aprono lo stesso, per educazione.'],
   ['L\'albero del sogno', 99, 41, 'Ho inciso un planisfero nella corteccia. Mancava l\'Oceania: lo spazio era finito.'],
-  ['Il campetto dei draghi', -87, 102, 'Partite infinite fino al buio, stinchi sfasciati e parolacce. Il pallone è ancora su quel tetto di merda.'],
+  ['Il campetto dei draghi', -87, 102, 'Partite infinite fino al buio, stinchi sfasciati e parolacce. Il pallone è ancora su quel maledetto tetto.'],
   ['Container 1996', 21, 97, 'Numero di serie 1996, il mio anno. Dentro: figurine, un guantone e una mappa.'],
-  ['Messaggio in bottiglia', 6, 121, '"Se trovi questo, il mare ti deve un favore. E chi l\'ha buttata è un coglione che inquina."'],
-  ['La panchina di Tano', 121, 6, 'Ogni alba Tano si siede qui e decide che oggi andrà bene. Ha quasi sempre ragione, il vecchio bastardo.'],
+  ['Messaggio in bottiglia', 6, 121, '"Se trovi questo, il mare ti deve un favore. E chi l\'ha buttata è un cretino che inquina."'],
+  ['La panchina di Tano', 121, 6, 'Ogni alba Tano si siede qui e decide che oggi andrà bene. Ha quasi sempre ragione, il vecchio.'],
 ];
 /** Vicoli e angoli dove stanno i leoni; gli altri cinque sono sui tetti panoramici. */
 const LIONS: [number, number][] = [
@@ -138,7 +138,7 @@ export class Explorer {
         g.ui.banner(`${n} leoni d'oro`, `${m[2]} ${euro(m[1])}`);
         sfx.fanfare();
         if (n === TOTAL.leone && !save.d.looks.includes('oro')) save.d.looks.push('oro');
-        g.sms('Zio Tano', n === TOTAL.leone ? 'Venti leoni su venti. Li avevo nascosti io, uno per ogni anno in cui mi hai rotto i coglioni crescendo. Nel guardaroba c\'è un regalo.' : `Hai trovato ${n} leoni. Continua, cazzo: il più bello è sempre il prossimo.`);
+        g.sms('Zio Tano', n === TOTAL.leone ? 'Venti leoni su venti. Li avevo nascosti io, uno per ogni anno in cui mi hai fatto dannare crescendo. Nel guardaroba c\'è un regalo.' : `Hai trovato ${n} leoni. Continua: il più bello è sempre il prossimo.`);
       }
     } else if (f.kind === 'segreto') {
       g.ui.banner('Segreto scoperto', f.name);

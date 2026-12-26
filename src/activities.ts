@@ -49,9 +49,9 @@ function ready(g: Game, kind: CarKind) {
 export const ACTIVITIES: Activity[] = [
   {
     id: 'gara', name: 'Corsa dei Mille', icon: 'C', color: '#ff8f3c', pos: SPOTS.gara, who: 'nico', pay: 1200,
-    before: [['nico', 'Capo! Quegli sboroni del porto dicono di essere i più veloci di Leonese.', 'largo'], ['leo', 'E tu che cazzo gli hai detto?'], ['nico', 'Che tu gli fai il culo a occhi chiusi. Ehm… però tienili aperti, eh!']],
-    after: [['nico', 'Li hai umiliati, cazzo! Stanno ancora raccogliendo i pezzi del loro orgoglio.'], ['leo', 'Digli che la prossima volta parto con calma, così non piangono.']],
-    lost: 'Troppo lento: quegli stronzi del porto si pisciano sotto dal ridere',
+    before: [['nico', 'Capo! Quegli sbruffoni del porto dicono di essere i più veloci di Leonese.', 'largo'], ['leo', 'E tu che gli hai detto?'], ['nico', 'Che li batti a occhi chiusi. Ehm… però tienili aperti, eh!']],
+    after: [['nico', 'Li hai umiliati! Stanno ancora raccogliendo i pezzi del loro orgoglio.'], ['leo', 'Digli che la prossima volta parto con calma, così non piangono.']],
+    lost: 'Troppo lento: al porto stanno ancora ridendo',
     *run(g, n) {
       const c = g.car('sportiva', -5.7, 84, 0, 0xa8701c, T);
       if (!(yield* steal(g, c, 'Sali sulla Falco GT'))) return false;
@@ -64,9 +64,9 @@ export const ACTIVITIES: Activity[] = [
   },
   {
     id: 'furto', name: 'Auto su commissione', icon: 'A', color: '#58c4e8', pos: SPOTS.furto, who: 'mara', pay: 1400,
-    before: [['mara', 'Leo, ho un cliente rompicoglioni: vuole un\'auto e la vuole intera.', 'largo'], ['leo', 'Intera quanto, cazzo?'], ['mara', 'Intera che se me la strisci ti trattengo i soldi e ti prendo a chiavi inglesi. Vai piano, se sai come si fa.']],
-    after: [['mara', 'Motore perfetto. Tu invece fai schifo, sembri uscito da una lavatrice.'], ['leo', 'È il vento della velocità, Mara. Vaffanculo.']],
-    lost: 'L\'auto è un rottame: il cliente ti ha mandato affanculo',
+    before: [['mara', 'Leo, ho un cliente rompiscatole: vuole un\'auto e la vuole intera.', 'largo'], ['leo', 'Intera quanto?'], ['mara', 'Intera che se me la strisci ti trattengo i soldi e ti prendo a chiavi inglesi. Vai piano, se sai come si fa.']],
+    after: [['mara', 'Motore perfetto. Tu invece fai schifo, sembri uscito da una lavatrice.'], ['leo', 'È il vento della velocità, Mara.']],
+    lost: 'L\'auto è un rottame: il cliente non l\'ha presa bene',
     *run(g, n) {
       const kind = (['sportiva', 'suv', 'blindata', 'taxi'] as CarKind[])[n % 4], k = kerb(g, 60, 190);
       const c = g.car(kind, k.p.x, k.p.z, k.yaw, undefined, T);
@@ -74,7 +74,7 @@ export const ACTIVITIES: Activity[] = [
       g.ui.say('Mara', `Cerco una ${CARS[kind].name}. Te la segno sulla mappa.`, 5);
       g.squad(n ? ['scagnozzo', 'scagnozzo', 'rapido'] : ['scagnozzo', 'scagnozzo'], k.p.x, k.p.z, 7, false, T);
       if (!(yield* steal(g, c, `Ruba la ${CARS[kind].name}`))) return false;
-      g.ui.say('Leonardo', 'Fregata! Adesso senza un graffio… più o meno, cazzo.', 3);
+      g.ui.say('Leonardo', 'Fregata! Adesso senza un graffio… più o meno.', 3);
       if (n) { g.later(4, () => hunter(g, T)); }
       if (!(yield* deliver(g, c, SPOTS.officina, 'Porta l\'auto all\'Officina di Mara', 110))) return false;
       const extra = Math.round((c.hp / c.maxHp) * CARS[kind].value);
@@ -86,9 +86,9 @@ export const ACTIVITIES: Activity[] = [
   },
   {
     id: 'scorta', name: 'Scorta Zio Tano', icon: 'S', color: '#c9c4b6', pos: SPOTS.scorta, who: 'tano', pay: 1700,
-    before: [['tano', 'Ragazzo, devo andare a trovare la mia vecchia maestra. Compie cento anni, la vecchia roccia.', 'largo'], ['leo', 'E serve una cazzo di scorta per una torta?'], ['tano', 'Gli Zero9 sanno dove passo, \'sti infami. E la torta è alla crema: se me la schiacciano faccio una strage.']],
+    before: [['tano', 'Ragazzo, devo andare a trovare la mia vecchia maestra. Compie cento anni, la vecchia roccia.', 'largo'], ['leo', 'E serve una scorta per una torta?'], ['tano', 'Gli Zero9 sanno dove passo, \'sti infami. E la torta è alla crema: se me la schiacciano faccio una strage.']],
     after: [['tano', 'La torta è salva e il mio culo pure. In quest\'ordine d\'importanza.'], ['leo', 'Quando vuoi, Zio.']],
-    lost: 'L\'auto di Tano è una carcassa: lui sta bene, la torta è andata a farsi fottere',
+    lost: 'L\'auto di Tano è una carcassa: lui sta bene, la torta no',
     *run(g, n) {
       const c = g.car('blindata', -60.7, -34, 0, 0x101113, T);
       c.hp = c.maxHp = 1300;
@@ -100,8 +100,8 @@ export const ACTIVITIES: Activity[] = [
   },
   {
     id: 'corriere', name: 'Segui il corriere', icon: 'P', color: '#c79be8', pos: SPOTS.corriere, who: 'nico', pay: 1500,
-    before: [['nico', 'Vedi quel furgone? Porta la paga di tutti gli stronzi degli Zero9.', 'largo'], ['leo', 'Allora lo fermiamo a cannonate.'], ['nico', 'No, cazzo! Lo seguiamo zitti zitti fino al nascondiglio. Poi li lasciamo tutti in mutande.'], ['leo', 'Nico, a volte sei quasi meno coglione del solito.']],
-    after: [['nico', 'Hai visto che facce di merda? Senza paga nessuno vuole più lavorare per Ferro!']],
+    before: [['nico', 'Vedi quel furgone? Porta la paga di tutti gli Zero9.', 'largo'], ['leo', 'Allora lo fermiamo a cannonate.'], ['nico', 'Ma no! Lo seguiamo zitti zitti fino al nascondiglio. Poi li lasciamo tutti in mutande.'], ['leo', 'Nico, a volte sei quasi un genio.']],
+    after: [['nico', 'Hai visto che facce? Senza paga nessuno vuole più lavorare per Ferro!']],
     lost: 'Il corriere ti ha fregato come un pivello',
     *run(g, n) {
       const c = g.car('furgone', -44, 55.3, -Math.PI / 2, 0x4d6070, T);
@@ -121,8 +121,8 @@ export const ACTIVITIES: Activity[] = [
   },
   {
     id: 'bersaglio', name: 'Bersaglio: il Contabile', icon: 'B', color: '#ff6a55', pos: SPOTS.bersaglio, who: 'rocco', pay: 1900,
-    before: [['rocco', 'Il Contabile di Ferro è in città. Quel verme ha il libro con tutti i loro sporchi segreti.', 'largo'], ['leo', 'Dove cazzo sta?'], ['rocco', 'In giro su un\'auto blindata. Appena ti vede se la fa addosso e scappa. Fermalo e prendi il libro.']],
-    after: [['conta', 'Va bene, cazzo, va bene! Il libro è tuo! Ma non toccarmi gli occhiali!', 'primo'], ['leo', 'Vai a casa e cambia lavoro, coglione. Magari insegna matematica.']],
+    before: [['rocco', 'Il Contabile di Ferro è in città. Quel verme ha il libro con tutti i loro sporchi segreti.', 'largo'], ['leo', 'Dove sta?'], ['rocco', 'In giro su un\'auto blindata. Appena ti vede se la fa addosso e scappa. Fermalo e prendi il libro.']],
+    after: [['conta', 'Va bene, va bene! Il libro è tuo! Ma non toccarmi gli occhiali!', 'primo'], ['leo', 'Vai a casa e cambia lavoro. Magari insegna matematica.']],
     lost: 'Il Contabile se l\'è squagliata, quel verme',
     *run(g, n) {
       ready(g, 'sportiva');
@@ -137,9 +137,9 @@ export const ACTIVITIES: Activity[] = [
   },
   {
     id: 'difesa', name: 'Difendi il Faro', icon: 'D', color: '#7ddc8a', pos: SPOTS.difesa, who: 'mara', pay: 1800,
-    before: [['mara', 'Sto montando un\'antenna: così entriamo nella chat di quei coglioni degli Zero9.', 'largo'], ['leo', 'Quanto ti serve?'], ['mara', 'Meno di un minuto. Il problema è che la vedono anche loro, \'sti bastardi.'], ['leo', 'Che vengano. Tu avvita, a prenderli a calci in culo pensiamo noi.']],
-    after: [['mara', 'Antenna accesa! Senti che roba: si mandano affanculo per chi deve lavare i piatti.'], ['leo', 'Informazione del cazzo. La adoro.']],
-    lost: 'L\'antenna è rimasta spenta. Che figura di merda',
+    before: [['mara', 'Sto montando un\'antenna: così entriamo nella chat degli Zero9.', 'largo'], ['leo', 'Quanto ti serve?'], ['mara', 'Meno di un minuto. Il problema è che la vedono anche loro.'], ['leo', 'Che vengano. Tu avvita, a prenderli a calci in culo pensiamo noi.']],
+    after: [['mara', 'Antenna accesa! Senti che roba: si scannano per chi deve lavare i piatti.'], ['leo', 'Informazione inutile. La adoro.']],
+    lost: 'L\'antenna è rimasta spenta. Che figuraccia',
     *run(g, n) {
       const p = v3(-66.8, 0, 32), m = g.prop('centralina', p.x, p.z, 0);
       refill(g, 3);
@@ -151,9 +151,9 @@ export const ACTIVITIES: Activity[] = [
   },
   {
     id: 'consegne', name: 'Pizza Express', icon: 'Z', color: '#ffd35a', pos: SPOTS.consegne, who: 'nico', pay: 1100,
-    before: [['nico', 'Emergenza! Quel drone di merda delle pizze è finito nella fontana.', 'largo'], ['leo', 'Io sono il boss di Leonese, Nico. Non porto le cazzo di pizze.'], ['nico', 'Le pizze sono per i nostri ragazzi. E una è per te, doppia mozzarella.'], ['leo', '…Dammi quelle cazzo di chiavi.']],
-    after: [['nico', 'Tutte calde! La tua però l\'ho assaggiata. Un pochino.'], ['leo', 'Nico, brutto stronzo, manca metà pizza.']],
-    lost: 'Pizze fredde come il marmo: ti hanno mandato a cagare in quattro lingue',
+    before: [['nico', 'Emergenza! Il drone delle pizze è finito nella fontana.', 'largo'], ['leo', 'Io sono il boss di Leonese, Nico. Non porto le pizze.'], ['nico', 'Le pizze sono per i nostri ragazzi. E una è per te, doppia mozzarella.'], ['leo', '…Dammi quelle chiavi.']],
+    after: [['nico', 'Tutte calde! La tua però l\'ho assaggiata. Un pochino.'], ['leo', 'Nico… manca metà pizza.']],
+    lost: 'Pizze fredde come il marmo: ti hanno mandato a quel paese in quattro lingue',
     *run(g, n) {
       ready(g, 'taxi');
       yield* anyCar(g, 'Prendi un\'auto per le consegne');
@@ -165,14 +165,14 @@ export const ACTIVITIES: Activity[] = [
         g.unprop(m);
         if (!ok) return false;
         g.reward(120, 'Mancia');
-        g.ui.toast(pick(['Buon appetito un cazzo, è tiepida!', 'Era ora, porca miseria, stavo morendo di fame!', 'Grazie boss, sei un fottuto mito!', 'Tieni il resto e levati dal cazzo!']), 1.6);
+        g.ui.toast(pick(['Buon appetito? È tiepida!', 'Era ora, porca miseria, stavo morendo di fame!', 'Grazie boss, sei un mito!', 'Tieni il resto e sparisci!']), 1.6);
       }
       return true;
     },
   },
   {
     id: 'avamposto', name: 'Smantella il covo', icon: 'X', color: '#e0705a', pos: SPOTS.avamposto, who: 'rocco', pay: 1700,
-    before: [['rocco', 'Ferro ha piazzato un generatore per il suo nuovo covo di merda. Lo spegniamo?', 'largo'], ['leo', 'Con le cattive, cazzo.']],
+    before: [['rocco', 'Ferro ha piazzato un generatore per il suo nuovo covo. Lo spegniamo?', 'largo'], ['leo', 'Con le cattive.']],
     after: [['rocco', 'Pulito. Adesso quello stronzo deve comprare un altro generatore. E un altro covo.']],
     lost: 'Il covo è ancora in piedi, porca vacca',
     *run(g, n) {
@@ -188,9 +188,9 @@ export const ACTIVITIES: Activity[] = [
   },
   {
     id: 'blindato', name: 'Caccia al corazzato', icon: 'T', color: '#d84a3a', pos: SPOTS.blindato, who: 'tano', pay: 2400,
-    before: [['tano', 'Un furgone corazzato degli Zero9 blocca la strada del pane. Mezza città senza focaccia, \'sti bastardi!', 'largo'], ['leo', 'No, cazzo. Tutto, ma la focaccia non si tocca.']],
+    before: [['tano', 'Un furgone corazzato degli Zero9 blocca la strada del pane. Mezza città è rimasta senza focaccia!', 'largo'], ['leo', 'No, cazzo. Tutto, ma la focaccia non si tocca.']],
     after: [['tano', 'Il panettiere ti manda un sacco di focaccia. Io ne ho già mangiata metà, e me ne frego.']],
-    lost: 'Quel furgone di merda blocca ancora la strada',
+    lost: 'Il furgone blocca ancora la strada',
     *run(g, n) {
       const q = cross(g, 60, 140), t = g.struct('blindato', q.x, 0, q.z + (q.z > 60 ? -26 : 26), 0, T);
       refill(g, 3);
@@ -204,11 +204,11 @@ export const ACTIVITIES: Activity[] = [
   },
   {
     id: 'pesca', name: 'Pesca al molo', icon: 'F', color: '#6fd3c1', pos: SPOTS.pesca, who: 'tano', pay: 500, calm: true,
-    before: [['tano', 'Siediti, ragazzo. Oggi niente Zero9 e niente rotture di coglioni: solo noi, il mare e un filo.', 'largo'], ['leo', 'E se non abbocca un cazzo?'], ['tano', 'Allora avremo pescato silenzio. Vale di più, ignorante.']],
-    after: [['tano', 'Bella giornata. Hai visto che il mondo può andare affanculo per un\'ora?'], ['leo', 'Non dirlo a Nico, o mi porta le casse e la musica di merda.']],
-    lost: 'Oggi il mare ti ha mandato a cagare: niente pesci',
+    before: [['tano', 'Siediti, ragazzo. Oggi niente Zero9 e niente rotture di scatole: solo noi, il mare e un filo.', 'largo'], ['leo', 'E se non abbocca niente?'], ['tano', 'Allora avremo pescato silenzio. Vale di più, ignorante.']],
+    after: [['tano', 'Bella giornata. Hai visto che il mondo può aspettare un\'ora?'], ['leo', 'Non dirlo a Nico, o mi porta le casse e la sua musica orrenda.']],
+    lost: 'Oggi il mare ti ha detto di no: niente pesci',
     *run(g, n) {
-      const FISH: [string, number][] = [['Un\'acciuga timida', 40], ['Un\'orata lucida', 120], ['Un polpo incazzato nero', 160], ['Una spigola da ristorante', 200], ['Uno stivale di merda del 1996', 27], ['Una triglia elegante', 90], ['Un dentice grosso come un bastardo', 320]];
+      const FISH: [string, number][] = [['Un\'acciuga timida', 40], ['Un\'orata lucida', 120], ['Un polpo di pessimo umore', 160], ['Una spigola da ristorante', 200], ['Uno stivale del 1996', 27], ['Una triglia elegante', 90], ['Un dentice gigantesco', 320]];
       const at = SPOTS.pesca, float = g.prop('galleggiante', at.x, 132.5, -1.55), home = float.position.y;
       let caught = 0;
       const goal = 3 + Math.min(2, n), tap = g.input.touch ? 'Tocca SPARA' : 'Click o Spazio';
@@ -234,7 +234,7 @@ export const ACTIVITIES: Activity[] = [
           sfx.pickup();
           g.reward(v, f);
           g.ui.toast(`${f}! ${caught} di ${goal}`, 2);
-        } else g.ui.toast(early ? 'Troppo presto, cazzo: l\'hai spaventato' : 'È scappato, il bastardo! Riprova', 1.6);
+        } else g.ui.toast(early ? 'Troppo presto: l\'hai spaventato' : 'È scappato! Riprova', 1.6);
         yield* wait(g, 1);
       }
       g.unprop(float);
@@ -243,8 +243,8 @@ export const ACTIVITIES: Activity[] = [
   },
   {
     id: 'jogging', name: 'Giro del parco', icon: 'J', color: '#a8e06a', pos: SPOTS.jogging, who: 'mara', pay: 450, calm: true,
-    before: [['mara', 'Dieci anni di macchine e adesso ho il fiato di un tostapane di merda. Corri con me?', 'largo'], ['leo', 'Il boss non corre. Il boss… e va bene, cazzo, corro.']],
-    after: [['mara', 'Ti sei fermato a guardare il panorama o stavi crepando?'], ['leo', 'Panorama. Panorama, cazzo. Dammi un minuto.']],
+    before: [['mara', 'Dieci anni di macchine e adesso ho il fiato di un tostapane. Corri con me?', 'largo'], ['leo', 'Il boss non corre. Il boss… e va bene, corro.']],
+    after: [['mara', 'Ti sei fermato a guardare il panorama o stavi crepando?'], ['leo', 'Panorama. Panorama. Dammi un minuto.']],
     lost: 'Hai sputato i polmoni sull\'erba',
     *run(g) {
       const c = v3(87, 0, 29), pts = Array.from({ length: 8 }, (_, i) => { const a = -Math.PI / 2 + ((i + 1) * Math.PI) / 4; return free(g, c.x + Math.cos(a) * 17, c.z + Math.sin(a) * 17, 3); });
@@ -253,8 +253,8 @@ export const ACTIVITIES: Activity[] = [
   },
   {
     id: 'gatti', name: 'Gatti smarriti', icon: 'G', color: '#ffb38a', pos: SPOTS.gatti, who: 'nico', pay: 600, calm: true,
-    before: [['nico', 'Capo, tragedia del cazzo. La signora Pina ha perso i gatti. Tutti e tre.', 'largo'], ['leo', 'E chiama noi, porca miseria?'], ['nico', 'Ha detto: "Il boss trova tutto". Ha anche promesso le arancine.'], ['leo', 'E che cazzo aspettavi a dirlo? Partiamo.']],
-    after: [['nico', 'Tutti a casa! Quello arancione mi ha aperto un braccio, il bastardo. Penso sia affetto.'], ['leo', 'Ti ha solo inquadrato, Nico.']],
+    before: [['nico', 'Capo, è una tragedia. La signora Pina ha perso i gatti. Tutti e tre.', 'largo'], ['leo', 'E chiama noi, porca miseria?'], ['nico', 'Ha detto: "Il boss trova tutto". Ha anche promesso le arancine.'], ['leo', 'E che aspettavi a dirlo? Partiamo.']],
+    after: [['nico', 'Tutti a casa! Quello arancione mi ha aperto un braccio. Penso sia affetto.'], ['leo', 'Ti ha solo inquadrato, Nico.']],
     lost: 'I gatti sono tornati da soli. E ti schifano',
     *run(g) {
       const names = ['Pixel', 'Focaccia', 'Presidente'], base = SPOTS.gatti;
@@ -301,7 +301,7 @@ export function* freeRoam(g: Game): Script {
       const v = price(was);
       was.gone = true;
       g.reward(v, `Venduta: ${was.name}`);
-      g.ui.say('Mara', pick(['Bella, cazzo! Domani è già di un altro colore.', 'Questa la smonto e la rimonto meglio di quei cani della fabbrica.', 'Ne hai altre? Il garage ha ancora posto, ladro di merda.']), 4);
+      g.ui.say('Mara', pick(['Bella! Domani è già di un altro colore.', 'Questa la smonto e la rimonto meglio di quei cani della fabbrica.', 'Ne hai altre? Il garage ha ancora posto, ladruncolo.']), 4);
       sfx.cash();
     }
     was = pl.car;
@@ -363,7 +363,7 @@ export function* coopGuest(g: Game): Script {
     if (c.hold) g.ui.goal(`${c.friend}: un attimo`, c.hold);
     else if (on) g.ui.goal(a, b);
     else if (pl.car && near(g, SPOTS.officina, 7)) g.ui.goal('Officina di Mara', `Scendi qui per vendere: ${euro(price(pl.car))}`);
-    else g.ui.goal(`In città con ${c.friend}`, 'Rubate, sparate, schiantatevi: fate quel cazzo che vi pare');
+    else g.ui.goal(`In città con ${c.friend}`, 'Rubate, sparate, schiantatevi: fate quello che vi pare');
     if (was && !pl.car && !was.dead && was.nid && dist2D(was.pos, SPOTS.officina) < 8) {
       g.reward(price(was), `Venduta: ${was.name}`);
       c.sold(was);

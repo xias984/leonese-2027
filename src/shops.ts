@@ -24,10 +24,10 @@ const heal = (id: string, name: string, desc: string, cost: number, hp: number):
 });
 /** Cibo e kit che si portano nello zaino e si usano dal telefono. */
 export const BAG: Record<string, { name: string; hp: number; armor?: number; cost: number; desc: string }> = {
-  panino: { name: 'Panino leonese', hp: 50, cost: 60, desc: 'Lonza, formaggio e segreti di famiglia. Una bomba, cazzo.' },
+  panino: { name: 'Panino leonese', hp: 50, cost: 60, desc: 'Lonza, formaggio e segreti di famiglia. Una bomba.' },
   arancina: { name: 'Arancina XL', hp: 90, cost: 110, desc: 'Sull\'articolo ci si prende a pugni, sul sapore no.' },
-  gelato: { name: 'Gelato al limone', hp: 35, cost: 40, desc: 'Il gelato è una faccenda seria, cazzo.' },
-  kit: { name: 'Kit medico', hp: 200, cost: 280, desc: 'Per quando il panino non basta e stai messo di merda.' },
+  gelato: { name: 'Gelato al limone', hp: 35, cost: 40, desc: 'Il gelato è una faccenda seria.' },
+  kit: { name: 'Kit medico', hp: 200, cost: 280, desc: 'Per quando il panino non basta e sei messo male.' },
   piastra: { name: 'Giubbotto di scorta', hp: 0, armor: 100, cost: 350, desc: 'Corazza piena, pronta nello zaino.' },
 };
 const bag = (id: string): Item => ({
@@ -42,7 +42,7 @@ const car = (k: CarKind, cost: number, desc: string): Item => ({
 
 export const SHOPS: Record<ShopId, Shop> = {
   armeria: {
-    id: 'armeria', name: 'Arsenale 27', keeper: 'Brando', hello: 'Boss, cazzo, che piacere! Roba nuova, tutta stampata stamattina.', bye: 'E vedi di tornare intero, coglione.',
+    id: 'armeria', name: 'Arsenale 27', keeper: 'Brando', hello: 'Boss, che piacere! Roba nuova, tutta stampata stamattina.', bye: 'E vedi di tornare intero.',
     fit: { ...OUTFITS.rocco, id: 'brando', top: 0x33363d, trim: 0xb33a22, head: 'rasato', puffer: false },
     items: [
       { id: 'corazza', name: 'Giubbotto rinforzato', desc: 'Corazza al massimo, subito addosso.', cost: 250, state: (g) => (g.player.armor >= 100 ? 'Corazza già al massimo' : ''), buy: (g) => { g.player.armor = 100; return 'Ti sta a pennello.'; } },
@@ -51,7 +51,7 @@ export const SHOPS: Record<ShopId, Shop> = {
     extra: ['Armi e potenziamenti', 'armeria'],
   },
   vestiti: {
-    id: 'vestiti', name: 'Drop/27', keeper: 'Zoe', hello: 'Ciao Leo! È arrivato il drop di mezzanotte. Con quella roba addosso sembri un funerale, cazzo.', bye: 'Posta una foto e taggami, stronzone!',
+    id: 'vestiti', name: 'Drop/27', keeper: 'Zoe', hello: 'Ciao Leo! È arrivato il drop di mezzanotte. Con quella roba addosso sembri un funerale.', bye: 'Posta una foto e taggami, stronzone!',
     fit: { ...OUTFITS.mara, id: 'zoe', top: 0x7a3bd0, trim: 0xf4f0ff, pants: 0x1c1d22, hair: 0xd96ab0, band: undefined, led: 0xd8b4ff },
     items: LOOKS.map((l) => ({
       id: l.id, name: l.name, desc: l.desc, cost: Math.max(0, l.cost), use: ['Indossa', 'indossa'] as [string, string],
@@ -60,7 +60,7 @@ export const SHOPS: Record<ShopId, Shop> = {
     })),
   },
   motori: {
-    id: 'motori', name: 'Volt Motors', keeper: 'Ettore', hello: 'Zero emissioni, mille cavalli del cazzo. Con quale scappiamo oggi?', bye: 'Occhio ai pali, che poi me la riporti a pezzi!',
+    id: 'motori', name: 'Volt Motors', keeper: 'Ettore', hello: 'Zero emissioni, mille cavalli. Con quale scappiamo oggi?', bye: 'Occhio ai pali, che poi me la riporti a pezzi!',
     fit: { ...OUTFITS.contabile, id: 'ettore', top: 0x1d3a4a, trim: 0x58e0ff, tie: 0x58e0ff },
     items: [
       car('berlina', 3500, 'Silenziosa, comoda, insospettabile.'), car('suv', 6000, 'Passa dove gli altri si fermano.'), car('sportiva', 9000, 'Da zero a cento prima che finisca la frase.'), car('blindata', 14000, 'Vetri spessi così. Per giorni complicati.'),
@@ -70,7 +70,7 @@ export const SHOPS: Record<ShopId, Shop> = {
     ],
   },
   cibo: {
-    id: 'cibo', name: 'Fresco 24H', keeper: 'Signora Pina', hello: 'Leonardo, porca miseria, sei uno stecco! Prendi qualcosa.', bye: 'E mangia, cazzo, mangia!',
+    id: 'cibo', name: 'Fresco 24H', keeper: 'Signora Pina', hello: 'Leonardo, porca miseria, sei uno stecco! Prendi qualcosa.', bye: 'E mangia, mi raccomando, mangia!',
     fit: { ...OUTFITS.civile2, id: 'pina', hair: 0xb9b5ac, top: 0x3f7a35, trim: 0xe6e2d8 },
     items: [heal('subito', 'Focaccia calda', 'Da mangiare subito, al banco.', 25, 80), bag('panino'), bag('arancina'), bag('gelato')],
   },
@@ -88,7 +88,7 @@ export const SHOPS: Record<ShopId, Shop> = {
     ],
   },
   tech: {
-    id: 'tech', name: 'ByteLab', keeper: 'Kenji', hello: 'Prima regola: l\'antivirus si aggiorna, cazzo. Seconda: niente sconti, nemmeno se piangi.', bye: 'Riavvia ogni tanto. Anche quel cervello.',
+    id: 'tech', name: 'ByteLab', keeper: 'Kenji', hello: 'Prima regola: l\'antivirus si aggiorna. Seconda: niente sconti, nemmeno se piangi.', bye: 'Riavvia ogni tanto. Anche quel cervello.',
     fit: { ...OUTFITS.nico, id: 'kenji', hair: 0x0f0e10, top: 0x24304f, trim: 0x8fb4ff, head: 'cuffie', headColor: 0x8fb4ff, shades: 0x8fb4ff },
     items: [
       extra('scanner', 'Scanner urbano', 'Mostra sulla mappa e sul radar tutti i leoni d\'oro.', 2500, 'Scanner attivo: apri la mappa e buona caccia.'),

@@ -10,7 +10,7 @@ const HUE: Record<Continent, string> = {
   Europa: '#4f6377', Africa: '#7a6242', Asia: '#6d4a4c', 'Nord America': '#4c6656', 'Sud America': '#6b6a3c', Oceania: '#50617f',
 };
 
-/** Planisfero navigabile. Al posto della Corsica c'è Leonese. */
+/** Planisfero navigabile. Leonese è nel Mediterraneo. */
 export class WorldMap {
   private x: CanvasRenderingContext2D;
   private shapes: Shape[] = [];
@@ -140,7 +140,7 @@ export class WorldMap {
       const c = byId.get(String(f.id)) ?? null;
       let g = f.geometry as Polygon | MultiPolygon;
       if (f.id === '250' && g.type === 'MultiPolygon') {
-        // la Corsica viene staccata dalla Francia e diventa Leonese
+        // l'isola viene staccata dalla Francia e diventa Leonese
         const isl = g.coordinates.findIndex((q) => { const [a, b] = geoCentroid({ type: 'Polygon', coordinates: q }); return Math.abs(a - 9.1) < 0.6 && Math.abs(b - 42.2) < 0.6; });
         if (isl >= 0) {
           const poly: Polygon = { type: 'Polygon', coordinates: g.coordinates[isl] };

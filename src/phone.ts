@@ -31,10 +31,10 @@ export const unread = NEWS;
 
 /** Chiacchiere della gang: ogni chiamata ne sceglie una. */
 const CHAT: Partial<Record<Who, string[]>> = {
-  nico: ['Capo! Stavo proprio per chiamarti. Cioè no, stavo al cesso. Dimmi!', 'Ho cambiato la suoneria: ora è il tuo clacson. Spacca di brutto.', 'Dice la chat che gli Zero9 si sono presi a schiaffi per la password del wi-fi. Che branco di coglioni.'],
-  mara: ['Leo, se è di nuovo una portiera sfasciata ti mando affanculo e riattacco.', 'Sto saldando, parla forte. No, più forte. Ecco, adesso non urlare, cazzo.', 'Ti ho sbloccato il telefono: non ringraziarmi, paga le birre, tirchio.'],
-  rocco: ['Parla. La Gina ti ascolta, io faccio finta, cazzo.', 'Vento da nord, cielo pulito. Giornata perfetta per bombardare qualche stronzo.', 'Falla breve, che le cazzate pesano sul rotore.'],
-  tano: ['Ragazzo! Hai mangiato, porca miseria?', 'Un boss si riconosce da come saluta il panettiere. Se non lo saluti sei solo uno stronzo col cappotto.', 'Alla tua età non avevo un telefono. Avevo un piccione. Cagava ovunque, ma rispondeva sempre.'],
+  nico: ['Capo! Stavo proprio per chiamarti. Cioè no, stavo in bagno. Dimmi!', 'Ho cambiato la suoneria: ora è il tuo clacson. Spacca di brutto.', 'Dice la chat che gli Zero9 si sono presi a schiaffi per la password del wi-fi. Che branco di geni.'],
+  mara: ['Leo, se è di nuovo una portiera sfasciata riattacco e cambio numero.', 'Sto saldando, parla forte. No, più forte. Ecco, adesso però non urlare.', 'Ti ho sbloccato il telefono: non ringraziarmi, paga le birre, tirchio.'],
+  rocco: ['Parla. La Gina ti ascolta, io faccio finta.', 'Vento da nord, cielo pulito. Giornata perfetta per bombardare qualche stronzo.', 'Falla breve, che le chiacchiere pesano sul rotore.'],
+  tano: ['Ragazzo! Hai mangiato, porca miseria?', 'Un boss si riconosce da come saluta il panettiere. Se non lo saluti sei solo uno col cappotto.', 'Alla tua età non avevo un telefono. Avevo un piccione. Sporcava ovunque, ma rispondeva sempre.'],
 };
 const ROLE: Partial<Record<Who, string>> = { nico: 'Braccio destro, più o meno', mara: 'Meccanica e hacker', rocco: 'Pilota della Gina', tano: 'Consigliere' };
 /** Cosa può fare ogni contatto: [etichetta, azione]. */
@@ -54,7 +54,7 @@ const away = '<p class="pnote">Disponibile quando sei a Leonese.</p>';
 
 export function phonePage(g: Game, app: App, arg = ''): { title: string; body: string } {
   if (app === 'messaggi') {
-    const l = save.d.msgs, body = l.map((m) => row(face(g, m.who), m.who + (m.new ? ' <em>nuovo</em>' : ''), m.text)).join('') || '<p class="pnote">Nessun messaggio. Nessuno che rompe i coglioni. Goditela.</p>';
+    const l = save.d.msgs, body = l.map((m) => row(face(g, m.who), m.who + (m.new ? ' <em>nuovo</em>' : ''), m.text)).join('') || '<p class="pnote">Nessun messaggio. Nessuno che rompe le scatole. Goditela.</p>';
     for (const m of l) m.new = false;
     save.write();
     return { title: 'Messaggi', body };
@@ -76,7 +76,7 @@ export function phonePage(g: Game, app: App, arg = ''): { title: string; body: s
   if (app === 'mappa') return { title: 'Mappa di Leonese', body: g.map.kind === 'piscina' || !g.outside ? away : '<canvas id="city" width="720" height="720"></canvas><p class="pnote">Tocca un punto per impostare la destinazione.</p><ul id="legend"></ul>' };
   if (app === 'negozi') return { title: 'Negozi', body: inCity(g) ? SHOP_SITES.map((s) => { const d = g.cityDoors.find((q) => q.id === s.id)!; return row(dot(s.fg, '$'), SHOPS[s.id].name, `${WHAT[s.id]} · ${metres(g, d.p)}`, 'vai', `negozio:${s.id}`, '<u>Portami lì</u>'); }).join('') : away };
   if (app === 'attivita') {
-    if (g.session?.type !== 'open') return { title: 'Attività', body: '<p class="pnote">Le attività stanno nel Mondo Aperto. Adesso hai una cazzo di missione da finire!</p>' };
+    if (g.session?.type !== 'open') return { title: 'Attività', body: '<p class="pnote">Le attività stanno nel Mondo Aperto. Adesso hai una missione da finire!</p>' };
     const list = (calm: boolean) => ACTIVITIES.filter((a) => !!a.calm === calm).map((a) => row(dot(a.color, a.icon), a.name, `${euro(a.pay)} · ${metres(g, a.pos)}${save.d.side[a.id] ? ` · fatta ${save.d.side[a.id]} volte` : ''}`, 'vai', `attivita:${a.id}`, '<u>Portami lì</u>')).join('');
     return { title: 'Attività', body: `<h4>Tempo libero</h4>${list(true)}<h4>Affari della gang</h4>${list(false)}` };
   }
@@ -127,32 +127,32 @@ export function phoneDo(g: Game, v: string): string {
     sfx.pickup();
     return `${b.name}: ${b.hp ? `+${b.hp} salute` : 'corazza al massimo'}`;
   }
-  if (g.inside) return 'Esci da quel cazzo di negozio, poi richiama';
+  if (g.inside) return 'Esci dal negozio, poi richiama';
   if (a === 'indizio' || a === 'consiglio') {
     if (a === 'consiglio' && open) { const l = [...ACTIVITIES].sort((x, y) => (save.d.side[x.id] ?? 0) - (save.d.side[y.id] ?? 0))[0]; g.waypoint = l.pos.clone(); return `Nico: «Prova ${l.name}, spacca! Te la segno.»`; }
     const f = g.explore?.nearest();
-    if (!f) return g.explore ? 'Tano: «Hai visto tutto, cazzo. Adesso riguardalo con calma.»' : 'Qui non conosco nessuno: richiamami da Leonese';
+    if (!f) return g.explore ? 'Tano: «Hai visto tutto, ragazzo. Adesso riguardalo con calma.»' : 'Qui non conosco nessuno: richiamami da Leonese';
     g.waypoint = f.pos.clone();
-    return `Tano: «${f.kind === 'vista' ? 'Da lassù si vede il mare' : f.pos.y > 3 ? 'Alza la testa, minchione, sui tetti' : 'C\'è qualcosa laggiù, vicino a te'}. Te lo segno.»`;
+    return `Tano: «${f.kind === 'vista' ? 'Da lassù si vede il mare' : f.pos.y > 3 ? 'Alza la testa, guarda sui tetti' : 'C\'è qualcosa laggiù, vicino a te'}. Te lo segno.»`;
   }
   if (a === 'drone') {
-    if (!save.has('drone')) return 'Mara: «E con che cazzo te lo mando? Serve il drone fattorino: lo vende ByteLab.»';
+    if (!save.has('drone')) return 'Mara: «E con che cosa te lo mando? Serve il drone fattorino: lo vende ByteLab.»';
     if (pl.vehicle) return 'Mara: «In volo non ti raggiunge, genio!»';
-    if (g.time - droneAt < 90 && g.time > droneAt) return `Mara: «E dammi tregua, cazzo! Il drone è in carica: ${Math.ceil(90 - g.time + droneAt)} secondi.»`;
+    if (g.time - droneAt < 90 && g.time > droneAt) return `Mara: «E dammi tregua! Il drone è in carica: ${Math.ceil(90 - g.time + droneAt)} secondi.»`;
     droneAt = g.time;
     const q = free(g, pl.pos.x + Math.sin(pl.yaw) * 3, pl.pos.z + Math.cos(pl.yaw) * 3, 3);
     g.pickup('medikit', q.x, q.z);
     g.pickup('corazza', q.x + 1.3, q.z);
     return 'Mara: «Consegna fatta. Cinque stelle, o ti sgonfio le gomme.»';
   }
-  if (!open) return 'Adesso no, cazzo: prima finisci la missione';
-  if (a === 'banda' && g.coop?.guest) return `Nico: «I ragazzi stanno con ${g.coop.friend}, cazzo. Resta vicino e sparano anche per te.»`;
-  if (a === 'banda') { if (pl.car || pl.vehicle) return 'Nico: «E scendi, cazzo, che i ragazzi non hanno le ali!»'; refill(g, 3); return 'Nico: «Arrivano, incazzati neri! Uno stava ancora mangiando.»'; }
+  if (!open) return 'Adesso no: prima finisci la missione';
+  if (a === 'banda' && g.coop?.guest) return `Nico: «I ragazzi stanno con ${g.coop.friend}. Resta vicino e sparano anche per te.»`;
+  if (a === 'banda') { if (pl.car || pl.vehicle) return 'Nico: «E scendi, che i ragazzi non hanno le ali!»'; refill(g, 3); return 'Nico: «Arrivano, incazzati neri! Uno stava ancora mangiando.»'; }
   if (a === 'gina') {
     const h = g.heli;
-    if (pl.vehicle) return 'Rocco: «Ci sei già sopra, coglione.»';
+    if (pl.vehicle) return 'Rocco: «Ci sei già sopra, fenomeno.»';
     if (g.explore === null) return '';
-    if (h?.friend) return 'Rocco: «La Gina è già in volo con il tuo socio, cazzo!»';
+    if (h?.friend) return 'Rocco: «La Gina è già in volo con il tuo socio!»';
     if (h) { g.dropHeli(); }
     for (let r = 12; r < 60; r += 2)
       for (let k = 0; k < 10; k++) {
@@ -168,7 +168,7 @@ export function phoneDo(g: Game, v: string): string {
   if (a === 'auto') {
     if (pl.ride || pl.vehicle) return 'Sei già su un veicolo';
     const k = kerb(g, 5, 32);
-    if (dist2D(k.p, pl.pos) > 40) return 'Mara: «Lì non c\'è posto, cazzo: spostati verso una strada.»';
+    if (dist2D(k.p, pl.pos) > 40) return 'Mara: «Lì non c\'è posto: spostati verso una strada.»';
     if (g.coop?.guest) {
       const q = arg as CarKind;
       g.coop.askCar(q, k.p.x, k.p.z, k.yaw, q === 'blindata' ? 0x101113 : q === 'sportiva' ? 0xb3341f : paintFor(q, 0.25));

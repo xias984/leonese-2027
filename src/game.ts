@@ -494,7 +494,7 @@ export class Game {
     return null;
   }
   enter(d: Door) {
-    if (this.combat) { this.ui.toast('Prima semina quegli stronzi: Leonardo non porta casini nei negozi', 2.5); sfx.deny(); return; }
+    if (this.combat) { this.ui.toast('Prima semina chi ti insegue: Leonardo non porta casini nei negozi', 2.5); sfx.deny(); return; }
     this.blink(() => {
       const pl = this.player, hid = [this.map.group, ...this.actors.map((a) => a.root), ...this.props, ...this.picks.map((p) => p.m), ...(this.heli ? [this.heli.m.root] : [])].filter((o) => o.visible);
       for (const o of hid) o.visible = false;

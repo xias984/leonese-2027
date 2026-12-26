@@ -369,7 +369,7 @@ export class Player extends Actor {
       this.climb = null;
       this.reloadT = 0;
       this.g.godT = 4.5;
-      this.g.ui.toast(this.g.revives ? `Ti rialzi! Puoi farlo ancora ${this.g.revives} volta` : 'Ti rialzi, cazzo! La prossima volta riparti dal checkpoint', 4);
+      this.g.ui.toast(this.g.revives ? `Ti rialzi! Puoi farlo ancora ${this.g.revives} volta` : 'Ti rialzi! La prossima volta riparti dal checkpoint', 4);
       return;
     }
     if (this.hp <= 0) {
@@ -543,7 +543,7 @@ export class Player extends Actor {
     if (this.g.inside) return this.g.spot();
     if (this.car) return { label: 'Scendi dall\'auto', run: () => this.exitCar() };
     const r = this.passenger;
-    if (r) return r.driver === 'nessuno' && !r.sealed ? { label: 'Passa al volante', run: () => this.enterCar(r) } : { label: 'Scendi dall\'auto', run: () => (Math.abs(r.speed) > 9 ? this.g.ui.toast('Troppo veloce: digli di frenare, cazzo', 1.5) : this.getOut()) };
+    if (r) return r.driver === 'nessuno' && !r.sealed ? { label: 'Passa al volante', run: () => this.enterCar(r) } : { label: 'Scendi dall\'auto', run: () => (Math.abs(r.speed) > 9 ? this.g.ui.toast('Troppo veloce: digli di frenare', 1.5) : this.getOut()) };
     if (this.vehicle) return this.vehicle.altitude <= 1.2 ? { label: 'Esci dall\'elicottero', run: () => this.toggleVehicle() } : null;
     const s = this.g.spot();
     if (s) return s;
@@ -784,7 +784,7 @@ export class Player extends Actor {
     this.root.visible = !!this.glide;
     this.face = c.yaw;
     this.heal(dt);
-    if (c.burn > 0) g.ui.toast('Sta per saltare tutto: scendi, cazzo!', 0.4);
+    if (c.burn > 0) g.ui.toast('Sta per saltare tutto: scendi, presto!', 0.4);
     // la visuale torna dietro l'auto quando non la si muove
     this.lookT += dt;
     if (this.lookT > 0.9 && Math.abs(c.speed) > 2) {

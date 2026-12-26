@@ -523,7 +523,7 @@ export class UI {
   defeat(why = '') {
     this.overlay = 'fine';
     const s = this.g.session!;
-    this.set(`<div class="dialog end bad"><h2>${why ? 'Missione fallita' : 'Abbattuto'}</h2><p>${why ? why + '. Riparti dall\'ultimo checkpoint.' : s.type === 'open' ? 'Ti hanno fatto il culo. La banda ti ha riportato in piazza.' : 'Che botta, cazzo. Ma Leonardo si rialza sempre: riparti dall\'ultimo checkpoint.'}</p>
+    this.set(`<div class="dialog end bad"><h2>${why ? 'Missione fallita' : 'Abbattuto'}</h2><p>${why ? why + '. Riparti dall\'ultimo checkpoint.' : s.type === 'open' ? 'Te le hanno suonate. La banda ti ha riportato in piazza.' : 'Che botta. Ma Leonardo si rialza sempre: riparti dall\'ultimo checkpoint.'}</p>
       <p class="sum">Guadagno conservato: <b>${euro(this.g.earned)}</b></p>
       <div class="row"><button class="go" data-act="riprova">Riprova</button>${this.g.checkpoint ? '<button data-act="daccapo">Dall\'inizio</button>' : ''}<button data-act="armeria">Armeria</button><button data-act="esci">Menu principale</button></div></div>`, 'modal');
   }
@@ -609,7 +609,7 @@ export class UI {
     const el = $('#paese'), c = this.wm?.selected;
     if (!el) return;
     if (!c) {
-      el.innerHTML = `<h3>Leonese</h3><p>La tua base nel Mediterraneo, al posto della Corsica. Scegli un paese sulla mappa o nell'elenco.</p><p>Forza della banda: <b>${save.power()}</b></p>`;
+      el.innerHTML = `<h3>Leonese</h3><p>La tua base nel Mediterraneo. Scegli un paese sulla mappa o nell'elenco.</p><p>Forza della banda: <b>${save.power()}</b></p>`;
       return;
     }
     const own = save.d.conquered.includes(c.id), can = this.canConquer(), cost = Math.round(c.reward * 0.1), p = this.odds(c);
@@ -782,7 +782,7 @@ export class UI {
     if (!kill) sfx.hit();
   }
   shielded() {
-    this.toast('Scudo attivo: stai sprecando colpi, cazzo!', 1.2);
+    this.toast('Scudo attivo: stai sprecando colpi!', 1.2);
   }
   hurtFrom(a: number) {
     const d = document.createElement('i');

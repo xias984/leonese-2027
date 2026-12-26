@@ -190,7 +190,7 @@ export function* tail(g: Game, c: Car, text: string): Goal {
     last = g.time;
     lost = d > far ? lost + dt : Math.max(0, lost - dt);
     seen = d < close ? seen + dt : Math.max(0, seen - dt * 0.6);
-    if (lost > L || seen > S || g.quit) { done(g); g.ui.toast(seen > S ? 'Ti ha sgamato, cazzo!' : 'L\'hai perso di vista, porca miseria'); return false; }
+    if (lost > L || seen > S || g.quit) { done(g); g.ui.toast(seen > S ? 'Ti ha sgamato!' : 'L\'hai perso di vista, porca miseria'); return false; }
     // se resta indietro il corriere rallenta: l'inseguimento non diventa frustrante
     c.cruise = d > 55 ? 5 : d < 20 ? 11 : 8.5;
     g.objective = c.pos;

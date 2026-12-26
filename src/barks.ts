@@ -4,12 +4,12 @@ import { dist2D, pick } from './util';
 
 /** Battute da strada nel mezzo dell'azione: rare, brevi e mai sopra una frase della storia. */
 const LINES = {
-  allarme: ['Eccolo, lo stronzo! Addosso!', 'È Leonardo! Spaccategli il culo!', 'Che cazzo ci fai qui, coglione?', 'Hai sbagliato quartiere, testa di cazzo!', 'Ferro paga bene per la tua testa, merda!', 'Oh, guarda che faccia di culo è arrivata!', 'Chiamate gli altri, cazzo! Muovetevi!'],
-  colpito: ['Ahia, porca puzzola!', 'Mi ha preso, \'sto bastardo!', 'Cazzo, brucia!', 'Copritemi, coglioni!', 'Ma chi cazzo mi ha detto di venire?', 'Il ginocchio, cazzo, il ginocchio!'],
-  caduto: ['Hanno steso il mio socio, bastardi!', 'Cazzo, siamo sempre di meno!', 'Io per questa paga di merda non muoio!', 'Ritirata! No, aspetta… dove cazzo si va?'],
-  socio: ['Beccato, stronzo!', 'E uno! Avanti il prossimo coglione!', 'Mangia l\'asfalto, pezzo di merda!', 'Capo, li stiamo rompendo in due!', 'Nova Leone, cazzo! NOVA LEONE!', 'Tornatene da Ferro a piangere, sfigato!'],
-  botto: ['Porca miseria, la macchina!', 'Chi cazzo ha messo qui \'sto coso?', 'Mara mi ammazza. Mi ammazza, cazzo.', 'Tranquilli, era già ammaccata!', 'Cazzo, che botta!'],
-  pedone: ['Ma sei scemo?!', 'Guarda dove cazzo vai!', 'La patente l\'hai trovata nelle patatine, coglione?', 'Vaffanculo, mi hai quasi ammazzato!'],
+  allarme: ['Eccolo, lo stronzo! Addosso!', 'È Leonardo! Non fatelo scappare!', 'E tu che ci fai qui, fenomeno?', 'Hai sbagliato quartiere, bello!', 'Ferro paga bene per la tua testa!', 'Oh, guarda che brutta faccia è arrivata!', 'Chiamate gli altri! Muovetevi!'],
+  colpito: ['Ahia, porca puzzola!', 'Mi ha preso, \'sto bastardo!', 'Ahi, brucia!', 'Copritemi, svegli!', 'Ma chi me l\'ha fatto fare?', 'Il ginocchio! Proprio il ginocchio!'],
+  caduto: ['Hanno steso il mio socio, maledetti!', 'Siamo sempre di meno!', 'Io per questa paga da fame non muoio!', 'Ritirata! No, aspetta… da che parte si va?'],
+  socio: ['Beccato!', 'E uno! Avanti il prossimo!', 'Mangia l\'asfalto!', 'Capo, li stiamo rompendo in due!', 'Nova Leone, cazzo! NOVA LEONE!', 'Tornatene da Ferro a piangere, sfigato!'],
+  botto: ['Porca miseria, la macchina!', 'Ma chi ha messo qui \'sto coso?', 'Mara mi ammazza. Stavolta mi ammazza.', 'Tranquilli, era già ammaccata!', 'Minchia, che botta!'],
+  pedone: ['Ma sei scemo?!', 'Guarda dove vai!', 'La patente l\'hai trovata nelle patatine?', 'Pazzo, mi hai quasi ammazzato!'],
 };
 export type Bark = keyof typeof LINES;
 let next = 0;

@@ -5,7 +5,7 @@ Costruisci un gioco 3D WebGL completo, giocabile e pronto per GitHub Pages (`bas
 ## Concept & Stile
 - **Titolo:** Leonese War (la città nel gioco si chiama Leonese)
 - **Stile grafico:** Azione 3D in terza persona con look urbano crudo ispirato a **GTA IV** (cielo coperto/tramonto ambrato o notte da blackout, asfalto, cemento, nebbia atmosferica, lampioni, personaggi e veicoli 3D procedurali curati — zero asset esterni rotti).
-- **Protagonista:** Leonardo, boss della Nova Leone, la gang di Leonese (posizionato nel Mediterraneo al posto della Corsica). Controllo in terza persona con telecamera alle spalle, WASD movimento, Shift corsa, Spazio salto, Click sinistro sparo, Click destro mira, F torcia tattica.
+- **Protagonista:** Leonardo, boss della Nova Leone, la gang di Leonese (posizionato nel Mediterraneo). Controllo in terza persona con telecamera alle spalle, WASD movimento, Shift corsa, Spazio salto, Click sinistro sparo, Click destro mira, F torcia tattica.
 - **Tono:** Azione e guerra cinematografica, adrenalinico, con linguaggio scurrile da strada in stile GTA (parolacce e insulti, mai contenuti sessuali né insulti razzisti o discriminatori). **NESSUN sistema di stelle della polizia.**
 
 ## Flusso Campagna (Giocabile dall'inizio alla fine)
@@ -15,7 +15,7 @@ Costruisci un gioco 3D WebGL completo, giocabile e pronto per GitHub Pages (`bas
      1. **1996:** Nato nel 1996, fin da bambino il suo sogno era conquistare tutto il pianeta.
      2. **2009 (13 anni):** A 13 anni, nel 2009, i bulli lo hanno preso di mira e gli hanno fatto lasciare perdere tutto.
      3. **2014 (18 anni):** Appena compiuti 18 anni si è rialzato e ha iniziato a conquistare il mondo.
-     4. **2027 (31 anni):** Oggi, a 31 anni, è il boss di Leonese (al posto della Corsica) e con la sua gang sfida le gang di tutto il mondo.
+     4. **2027 (31 anni):** Oggi, a 31 anni, è il boss di Leonese e con la sua gang sfida le gang di tutto il mondo.
 3. **Missione 1 — Guerra urbana nelle strade di Leonese:** Città di Leonese compatta con poche strade riconoscibili, coperture, Leonardo + la Nova Leone contro gli scagnozzi e i covi degli Zero9.
 4. **Missione 2 — Sopravvivenza notturna:** Blackout notturno a Leonese, nebbia fitta, torcia tattica (F), sopravvivenza a ondate crescenti fino all'estrazione.
 5. **Missione 3 — Volo in elicottero:** Elicottero 3D pilotabile sopra Leonese (WASD volo, Q/E quota, Mouse mira + Click razzi/mitragliatrice, rotore che gira), distruggere gli obiettivi nemici e atterrare sull'eliporto.
@@ -28,7 +28,7 @@ Costruisci un gioco 3D WebGL completo, giocabile e pronto per GitHub Pages (`bas
   - Si guadagnano soldi eliminando nemici, completando missioni e operazioni.
   - Con i soldi si potenziano le armi (danno, cadenza di fuoco, caricatore) e si **inventano armi sperimentali micidiali** (es. Fucile al Plasma, Lanciarazzi Multiplo, Cannone Onda d'Urto) realmente utilizzabili nel gioco 3D.
 - **Mappa di Conquista Globale (tasto `M` o pulsante HUD "Mappa Mondo"):**
-  - **Leonese** è posizionata **al posto della Corsica** nel Mediterraneo come territorio di partenza già conquistato.
+  - **Leonese** è posizionata nel Mediterraneo come territorio di partenza già conquistato.
   - Include **TUTTI i 6 continenti abitati** (Europa, Africa, Asia, Nord America, Sud America, Oceania) e **TUTTI i ~195 paesi del mondo** organizzati per continente e macro-regione (inclusi Africa occidentale, Europa meridionale, Asia minore, ecc.).
   - Mostra progresso per continente, totale paesi conquistati (`X / 195`), difesa e ricompensa in soldi di ogni paese, e permette di lanciare e vincere la conquista usando le armi potenziate/inventate.
 - **NESSUN sistema di stelle per la polizia.**

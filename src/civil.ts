@@ -8,7 +8,7 @@ const LOOKS = [OUTFITS.civile1, OUTFITS.civile2, OUTFITS.civile3, OUTFITS.civile
 /** Isolati con marciapiede libero tutto attorno. */
 const BLOCKS: [number, number][] = [];
 for (const x of [-87, -29, 29, 87]) for (const z of [-87, -29, 29, 87]) if (!(x === -87 && z === -87) && !(x === 87 && z === -87) && !(x === 29 && z === 87)) BLOCKS.push([x, z]);
-const LINES = ['Ehi, stronzo! La mia macchina!', 'Al ladro, cazzo! …ah, sei Leonardo. Prego, prego!', 'Trattala bene, bastardo, è di mia nonna!', 'Ma porca miseria, l\'avevo appena lavata!'];
+const LINES = ['Ehi, stronzo! La mia macchina!', 'Al ladro! …ah, sei Leonardo. Prego, prego!', 'Trattala bene, è di mia nonna!', 'Ma porca miseria, l\'avevo appena lavata!'];
 
 /** Passante: cammina attorno agli isolati, scappa dagli spari e si butta di lato davanti alle auto. Non si può ferire. */
 export class Civil extends Actor {

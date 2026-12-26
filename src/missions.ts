@@ -37,22 +37,22 @@ const m1: Mission = {
     g.crowd = 8;
     const car = cp < 2 ? g.car('berlina', -30, -5.75, -Math.PI / 2, 0x7f1f2a) : null;
     if (cp < 1) {
-      g.sms('Zio Tano', 'Ragazzo, muovi il culo: ti aspetto sotto il leone di bronzo. E portami una focaccia, cazzo, che ho fame.');
+      g.sms('Zio Tano', 'Ragazzo, datti una mossa: ti aspetto sotto il leone di bronzo. E portami una focaccia, che ho fame.');
       yield* talk(g, P, 0, ['tano', 'nico'], [
-        ['tano', 'Leonardo, guardati intorno. Questa cazzo di piazza porta il tuo nome.', 'alto'],
-        ['tano', 'E da stamattina gli Zero9, quei pezzi di merda di Ferro, chiedono il pizzo perfino al gelataio. Via app, gli stronzi.'],
+        ['tano', 'Leonardo, guardati intorno. Questa piazza porta il tuo nome.', 'alto'],
+        ['tano', 'E da stamattina gli Zero9, la gang di Ferro, chiedono il pizzo perfino al gelataio. Via app, pensa te.'],
         ['leo', 'Ferro. Lo stronzo del cortile della scuola, nel 2009.'],
-        ['nico', 'Proprio lui, capo. Il coglione che ti fregava la merenda. Zero9 come 2009: ne va pure fiero, \'sta testa di cazzo.'],
-        ['leo', 'A tredici anni ho abbassato la testa. Adesso ne ho trentuno, ho una gang intera e mi sono rotto i coglioni.'],
-        ['tano', 'Prima regola: un boss non va a piedi come uno sfigato. Passa da Mara, all\'Officina. Ti serve gente con le palle.'],
-        ['nico', 'Lì c\'è una berlina rossa. Il proprietario è un leccaculo di Ferro. Cioè… era sua. Cazzi suoi.'],
+        ['nico', 'Proprio lui, capo. Quello che ti fregava la merenda. Zero9 come 2009: ne va pure fiero.'],
+        ['leo', 'A tredici anni ho abbassato la testa. Adesso ne ho trentuno, ho una gang intera e mi sono stufato.'],
+        ['tano', 'Prima regola: un boss non va a piedi come uno sfigato. Passa da Mara, all\'Officina. Ti serve gente tosta.'],
+        ['nico', 'Lì c\'è una berlina rossa. Il proprietario è un leccapiedi di Ferro. Cioè… era sua. Peggio per lui.'],
       ], true);
       yield* must(g, steal(g, car!, 'Ruba la berlina rossa'), 'L\'auto è distrutta');
     }
     if (cp < 2) {
       g.checkpoint = 1;
       if (cp === 1) g.player.enterCar(car!);
-      g.ui.say('Nico', 'Mara chiude tra poco! Passa dai checkpoint e pesta su quel cazzo di acceleratore!', 5);
+      g.ui.say('Nico', 'Mara chiude tra poco! Passa dai checkpoint e pesta su quell\'acceleratore!', 5);
       yield* must(g, race(g, [v3(-58, 0, 0), v3(-58, 0, 50), v3(0, 0, 58), v3(44, 0, 58), SPOTS.officina], 50, 9, 'Corri all\'Officina di Mara'), 'Mara ha chiuso l\'officina');
       if (g.player.car) { g.player.car.vel.multiplyScalar(0.2); g.player.exitCar(true); }
       g.player.pos.set(48.6, 0.16, 36);
@@ -60,22 +60,22 @@ const m1: Mission = {
     if (cp < 3) {
       g.checkpoint = 2;
       if (cp < 2) yield* talk(g, v3(48.4, 0, 36), Math.PI / 2, ['mara'], [
-        ['mara', 'Leonardo, porca puzzola! Per un pelo non mi parcheggiavi sul piede, coglione!', 'largo'],
+        ['mara', 'Leonardo, porca puzzola! Per un pelo non mi parcheggiavi sul piede!', 'largo'],
         ['leo', 'Mara, mi serve la tua officina. E quel tuo cervello bacato.'],
-        ['mara', 'Il cervello costa di più, bello. Però quel bastardo di Ferro mi ha fottuto tre casse di attrezzi: riportamele e siamo a posto.'],
-        ['leo', 'Dove le tiene, lo stronzo?'],
-        ['mara', 'Nel covo di Via del Mercato. Portati i ragazzi: loro non bussano, sfondano la porta a calci in culo.'],
+        ['mara', 'Il cervello costa di più, bello. Però Ferro mi ha fregato tre casse di attrezzi: riportamele e siamo a posto.'],
+        ['leo', 'Dove le tiene?'],
+        ['mara', 'Nel covo di Via del Mercato. Portati i ragazzi: loro non bussano, sfondano la porta a calci.'],
       ]);
       refill(g, 4);
       g.squad(mix(6, 'scagnozzo', 'scagnozzo', 'rapido'), 0, 56, 10, false, 'a1');
       supplies(g, 9.4, 70);
       yield* clear(g, 'a1', 'Libera il covo di Via del Mercato', v3(0, 0, 58));
-      g.ui.say('Leonardo', 'Covo ripulito, merde! Adesso le casse di Mara.', 4);
+      g.ui.say('Leonardo', 'Covo ripulito! Adesso le casse di Mara.', 4);
       yield* gather(g, 'cassa', [free(g, -9, 49, 3), free(g, 9, 68, 3), free(g, -20, 58, 4)], 'Recupera le casse di Mara');
       yield* phone(g, [
         ['mara', 'Tutte e tre? Minchia, allora non sei solo chiacchiere. Sono dei vostri.'],
-        ['nico', 'Capo! CAPO! Siamo nella merda! Ferro sa tutto e sta mandando i suoi stronzi in piazza!'],
-        ['leo', 'Se uno solo di quei bastardi tocca il leone di bronzo gli stacco le mani. Arrivo.'],
+        ['nico', 'Capo! CAPO! Siamo nei guai! Ferro sa tutto e sta mandando i suoi in piazza!'],
+        ['leo', 'Se uno solo di loro tocca il leone di bronzo gli stacco le mani. Arrivo.'],
       ]);
     }
     if (cp < 4) {
@@ -93,12 +93,12 @@ const m1: Mission = {
     yield* hold(g, PIAZZA, 24, 45, 'Difendi Piazza Leonardo', mix(5, 'scagnozzo', 'rapido'), 'w', 12, 10);
     yield* clear(g, 'w', 'Caccia gli ultimi Zero9');
     yield* talk(g, P, 0, ['nico', 'mara', 'tano'], [
-      ['nico', 'Scappano, i cagasotto! Uno ha perso perfino una scarpa, che coglione!', 'largo'],
+      ['nico', 'Scappano, i fifoni! Uno ha perso perfino una scarpa!', 'largo'],
       ['mara', 'Numero quarantadue. E puzza da fare schifo. La metto in vetrina.'],
       ['tano', 'Bravo, ragazzo. Ma Ferro è un infame: quando perde, te la fa pagare.'],
-      ['leo', 'Che ci provi, quel pezzo di merda. Da oggi a Leonese nessuno abbassa più la testa.'],
+      ['leo', 'Che ci provi. Da oggi a Leonese nessuno abbassa più la testa.'],
     ]);
-    g.sms('Mara', 'Da oggi sono dei vostri, stronzi. In città ci sono negozi, e con i soldi degli Zero9 si compra da dio.');
+    g.sms('Mara', 'Da oggi sono dei vostri. In città ci sono negozi, e con i soldi degli Zero9 si compra alla grande.');
     g.victory(m1.reward);
   },
 };
@@ -114,19 +114,19 @@ const m2: Mission = {
     g.map.col.add(BOX.x, BOX.z, 0.9, 1.6, 0, 2.1);
     if (cp < 1) {
       yield* talk(g, P, 0, ['mara', 'tano'], [
-        ['tano', 'Chi cazzo ha spento Leonese? Non vedo nemmeno i miei baffi, porca miseria!', 'largo'],
-        ['mara', 'Quel bastardo di Ferro ha fregato i fusibili della centralina. Niente luce, niente radio, niente gelato. Un cazzo di niente.'],
+        ['tano', 'Chi ha spento Leonese? Non vedo nemmeno i miei baffi, porca miseria!', 'largo'],
+        ['mara', 'Ferro ha fregato i fusibili della centralina. Niente luce, niente radio, niente gelato. Niente di niente.'],
         ['leo', 'Il gelato no, cazzo. Adesso è una questione personale. Dove sono?'],
         ['mara', 'Li hanno buttati in giro per la città, \'sti idioti. Brillano di azzurro: con la torcia li vedi anche tu.'],
-        ['tano', 'Occhio al culo, ragazzo. Al buio gli Zero9 girano con i visori notturni, da bravi vigliacchi.'],
+        ['tano', 'Guardati le spalle, ragazzo. Al buio gli Zero9 girano con i visori notturni, da bravi vigliacchi.'],
       ], true);
       g.allies(2);
-      g.ui.say('Leonardo', `Torce accese, cazzo${g.input.touch ? '' : ' (tasto F)'}. E restatemi attaccati.`, 4);
+      g.ui.say('Leonardo', `Torce accese${g.input.touch ? '' : ' (tasto F)'}. E restatemi attaccati.`, 4);
       const pts = [free(g, -49, 18, 4), free(g, 9.5, -46, 4), free(g, 9.5, 34, 4)];
       for (const p of pts) g.squad(mix(3, 'rapido', 'scagnozzo'), p.x, p.z, 9, false, 'n');
       supplies(g, -9.5, 9.5);
       yield* gather(g, 'fusibile', pts, 'Trova i fusibili nel buio');
-      g.sms('Mara', 'Fusibili presi? Allora muovi il culo: centralina di Via dei Mille. E porta una torcia, che qui non si vede un cazzo.');
+      g.sms('Mara', 'Fusibili presi? Allora corri: centralina di Via dei Mille. E porta una torcia, che qui non si vede niente.');
       g.ui.say('Mara', 'Li hai, grande! Ti aspetto alla centralina di Via dei Mille. Sbrigati, che me la sto facendo sotto!', 5);
       yield* reach(g, v3(54, 0, -29), 6, 'Porta i fusibili alla centralina');
       if (g.player.car) g.player.exitCar(true);
@@ -136,7 +136,7 @@ const m2: Mission = {
       refill(g, 3);
       const mara = g.npc('mara', 51.4, -29, -Math.PI / 2);
       supplies(g, 50, -20);
-      g.ui.say('Mara', 'Mi serve un minuto. Tenetemi lontani \'sti bastardi, o vi friggo tutti con questi cavi!', 5);
+      g.ui.say('Mara', 'Mi serve un minuto. Teneteli lontani, o vi friggo tutti con questi cavi!', 5);
       yield* hold(g, v3(54, 0, -29), 15, 45, 'Proteggi Mara mentre ripara la luce', mix(4, 'rapido', 'rapido', 'scagnozzo'), 'x', 10, 9);
       g.unprop(mara);
       g.mood('notte');
@@ -145,9 +145,9 @@ const m2: Mission = {
       g.fx.sparks(v3(BOX.x, 2.4, BOX.z), 30, 0x58d8ff, 6);
       yield* clear(g, 'x', 'Elimina chi è rimasto');
       yield* talk(g, v3(50.2, 0, -36), 0, ['mara'], [
-        ['mara', 'E luce fu, cazzo! Applausi, grazie, sono un fottuto genio.', 'largo'],
-        ['leo', 'Sei un genio, sì. Perché cazzo sento dei motori?'],
-        ['mara', 'Perché adesso ci vedono anche loro, \'sti stronzi. Rocco ci aspetta all\'eliporto: guida tu, io chiudo gli occhi e bestemmio piano.'],
+        ['mara', 'E luce fu! Applausi, grazie, sono un genio.', 'largo'],
+        ['leo', 'Sei un genio, sì. Ma perché sento dei motori?'],
+        ['mara', 'Perché adesso ci vedono anche loro. Rocco ci aspetta all\'eliporto: guida tu, io chiudo gli occhi e prego.'],
       ]);
     }
     g.checkpoint = 2;
@@ -157,18 +157,18 @@ const m2: Mission = {
     yield* must(g, steal(g, c, 'Sali sul fuoristrada con Mara'), 'Il fuoristrada è distrutto');
     g.later(2, () => { if (g.mode === 'play') hunter(g, 'inseg'); });
     g.later(9, () => { if (g.mode === 'play') hunter(g, 'inseg'); });
-    g.ui.say('Mara', 'Ce li abbiamo attaccati al culo! Non di lì, è bloccato! Fai il giro largo, cazzo, LARGO!', 5);
+    g.ui.say('Mara', 'Ce li abbiamo attaccati al culo! Non di lì, è bloccato! Fai il giro largo, LARGO!', 5);
     yield* must(g, race(g, [v3(58, 0, 0), v3(100, 0, 0), v3(116, 0, -30), v3(110, 0, -58)], 48, 8, 'Semina gli inseguitori'), 'Vi hanno raggiunti');
     yield* must(g, deliver(g, c, BASE_ROAD, 'Raggiungi l\'eliporto', 45), 'Vi hanno raggiunti');
     g.sweep('inseg');
     g.player.exitCar(true);
     yield* talk(g, BASE, Math.PI, ['mara', 'rocco'], [
-      ['mara', 'Siamo vivi? Posso aprire gli occhi? Guidi di merda, lo sai?', 'largo'],
+      ['mara', 'Siamo vivi? Posso aprire gli occhi? Guidi da cani, lo sai?', 'largo'],
       ['rocco', 'Io sono Rocco. Quello è il mio elicottero, si chiama Gina. Chi la graffia, lo butto giù senza paracadute.'],
-      ['leo', 'Rocco, te la senti di portare la Gina sopra le navi di quello stronzo di Ferro?'],
+      ['leo', 'Rocco, te la senti di portare la Gina sopra le navi di Ferro?'],
       ['rocco', 'Trovami il carburante e la Gina ti porta anche sulla luna, porca vacca.'],
     ]);
-    g.sms('Rocco', 'Alla Gina stai simpatico. A me un po\' meno, ma se ti serve un passaggio chiama, cazzo.');
+    g.sms('Rocco', 'Alla Gina stai simpatico. A me un po\' meno, ma se ti serve un passaggio chiama.');
     g.victory(m2.reward);
   },
 };
@@ -185,9 +185,9 @@ const m3: Mission = {
     if (cp < 1) {
       yield* talk(g, BASE, Math.PI, ['rocco', 'nico'], [
         ['rocco', 'Gina è pronta. Il serbatoio invece è più vuoto della testa di Nico.', 'largo'],
-        ['nico', 'Ehi, vaffanculo! Il carburante ce l\'hanno gli Zero9! C\'è un furgone che va al deposito proprio adesso.'],
-        ['leo', 'Allora gli stiamo attaccati al culo fino a casa.'],
-        ['rocco', 'Attaccati ma non troppo, genio. Se quel coglione ti vede cambia strada, e addio serbatoio.'],
+        ['nico', 'Ehi! Il carburante ce l\'hanno gli Zero9! C\'è un furgone che va al deposito proprio adesso.'],
+        ['leo', 'Allora gli stiamo attaccati fino a casa.'],
+        ['rocco', 'Attaccati ma non troppo, genio. Se quello ti vede cambia strada, e addio serbatoio.'],
       ], true);
       const my = g.car('sportiva', 74, -63.75, -Math.PI / 2, 0x15171a);
       van = g.car('furgone', 30, -60.7, -Math.PI / 2, 0x6a4a32);
@@ -197,8 +197,8 @@ const m3: Mission = {
       yield* must(g, tail(g, van, 'Segui il furgone del carburante'), 'Il furgone è sparito nel traffico');
       van.driver = 'nessuno';
       yield* phone(g, [
-        ['nico', 'È il deposito dello Scalo Merci! Minchia quante guardie, capo. Siamo fottuti.'],
-        ['leo', 'Il furgone è pieno e gli idioti hanno lasciato le chiavi nel cruscotto. Che teste di cazzo.'],
+        ['nico', 'È il deposito dello Scalo Merci! Mamma mia quante guardie, capo. Siamo fritti.'],
+        ['leo', 'Il furgone è pieno e gli idioti hanno lasciato le chiavi nel cruscotto.'],
       ]);
     }
     if (cp < 2) {
@@ -217,9 +217,9 @@ const m3: Mission = {
       g.sweep('dep');
       g.player.exitCar(true);
       yield* talk(g, BASE, Math.PI, ['rocco'], [
-        ['rocco', 'Senza versare una goccia, bastardo che non sei altro! Gina, bevi piano.', 'largo'],
-        ['leo', 'Adesso guido io. Dove cazzo sono le difese di Ferro?'],
-        ['rocco', 'Torrette anti-drone in città, motoscafi a nord. E occhio: anche lo stronzo ha degli elicotteri.'],
+        ['rocco', 'Senza versare una goccia! Gina, bevi piano.', 'largo'],
+        ['leo', 'Adesso guido io. Dove sono le difese di Ferro?'],
+        ['rocco', 'Torrette anti-drone in città, motoscafi a nord. E occhio: anche lui ha degli elicotteri.'],
       ]);
       g.player.pos.set(HELIPAD.x, 0.35, HELIPAD.z);
     }
@@ -230,7 +230,7 @@ const m3: Mission = {
     if (cp > 2) { h.pos.y = 45; h.landed = false; h.power = 1; }
     if (cp < 3) {
       g.checkpoint = 2;
-      g.ui.say('Leonardo', `Tieni premuto ${g.input.touch ? 'Sali' : 'E'} per salire. Oggi il cielo di Leonese è mio, cazzo.`, 5);
+      g.ui.say('Leonardo', `Tieni premuto ${g.input.touch ? 'Sali' : 'E'} per salire. Oggi il cielo di Leonese è mio.`, 5);
       g.struct('antiaerea', -58, 0, 29, 0, 't');
       g.struct('antiaerea', 58, 0, 29, 0, 't');
       g.struct('radar', 0, 0, -87, 0, 't');
@@ -256,7 +256,7 @@ const m3: Mission = {
       g.ui.goal('Abbatti gli elicotteri degli Zero9', `Rimasti: ${live.length}`);
       yield;
     }
-    g.ui.say('Leonardo', 'Cielo pulito, e fanculo gli Zero9. Riporto la Gina a casa.', 4);
+    g.ui.say('Leonardo', 'Cielo pulito. Riporto la Gina a casa.', 4);
     const pad = v3(HELIPAD.x, 0, HELIPAD.z);
     g.objective = pad;
     g.fx.marker(pad);
@@ -266,12 +266,12 @@ const m3: Mission = {
     }
     g.fx.marker(null);
     yield* talk(g, BASE, Math.PI, ['rocco', 'mara'], [
-      ['rocco', 'Un solo graffio! La Gina ti adora. Io quel graffio te lo faccio pagare, stronzo.', 'largo'],
-      ['mara', 'Leo, dalla radio di Ferro: chi caccia i soldi è un certo Barone. Un riccone di merda con villa e piscina.'],
-      ['leo', 'Una piscina? Porto il costume e un calcio in culo per lui.'],
+      ['rocco', 'Un solo graffio! La Gina ti adora. Io quel graffio te lo faccio pagare.', 'largo'],
+      ['mara', 'Leo, dalla radio di Ferro: chi caccia i soldi è un certo Barone. Un riccone con villa e piscina.'],
+      ['leo', 'Una piscina? Bene, porto il costume.'],
       ['mara', 'Porta anche il fucile, scemo. In quella piscina non ci sono paperelle: c\'è roba che ti stacca una gamba.'],
     ]);
-    g.sms('Nico', 'Capo ho cercato la villa del Barone online. Una stella. Recensione: "posto di merda, lo squalo morde".');
+    g.sms('Nico', 'Capo ho cercato la villa del Barone online. Una stella. Recensione: "posto orrendo, lo squalo morde".');
     g.victory(m3.reward);
   },
 };
@@ -289,13 +289,13 @@ const m4: Mission = {
     supplies(g, 30, 8);
     if (cp < 1) {
       yield* talk(g, v3(0, 0, 22.4), 0, ['nico'], [
-        ['nico', 'Capo, in quell\'acqua c\'è una pinna. Le piscine normali non hanno una cazzo di pinna!', 'alto'],
+        ['nico', 'Capo, in quell\'acqua c\'è una pinna. Le piscine normali non hanno una pinna!', 'alto'],
         ['barone', 'Benvenuto, Leonardo, brutto pezzente! Ti piacciono i miei cuccioli? Non mangiano da ieri.'],
-        ['leo', 'Barone, sacco di merda, sei tu che paghi Ferro?'],
-        ['barone', 'Io pago tutti, coglione. Con Leonese in mano mia, ogni nave del Mediterraneo dovrà leccarmi le scarpe.'],
-        ['nico', 'Io… ti aspetto in macchina. Non è che mi cago sotto. È per la macchina.'],
+        ['leo', 'Barone, sei tu che paghi Ferro?'],
+        ['barone', 'Io pago tutti, ragazzino. Con Leonese in mano mia, ogni nave del Mediterraneo dovrà leccarmi le scarpe.'],
+        ['nico', 'Io… ti aspetto in macchina. Non è che ho paura. È per la macchina.'],
       ], true);
-      g.ui.say('Leonardo', 'Lontano dal bordo, cazzo: quel bastardo di squalo salta fuori.', 5);
+      g.ui.say('Leonardo', 'Lontano dal bordo: quello squalo salta fuori.', 5);
       g.add(new Croc(g)).tag = 'b1';
       g.add(new Cobra(g, -26, -8)).tag = 'b1';
       g.add(new Cobra(g, 26, -10)).tag = 'b1';
@@ -304,7 +304,7 @@ const m4: Mission = {
     }
     if (cp < 2) {
       g.checkpoint = 1;
-      g.ui.say('Mara', 'Leo, ho la pianta della villa: chiudi quattro valvole e quello squalo del cazzo resta in gabbia!', 6);
+      g.ui.say('Mara', 'Leo, ho la pianta della villa: chiudi quattro valvole e lo squalo resta in gabbia!', 6);
       g.add(new Panther(g, -34, -24)).tag = 'b2';
       const vs = [v3(-24.4, 0, 15), v3(24.4, 0, 15), v3(24.4, 0, -14.4), v3(-24.4, 0, -14.4)].map((p) => ({ p, m: g.prop('valvola', p.x, p.z, 0), k: 0 }));
       let last = g.time, left = vs.length;
@@ -333,13 +333,13 @@ const m4: Mission = {
     g.checkpoint = 2;
     g.ui.banner('BOSS: IL BARONE');
     sfx.impact();
-    g.ui.say('Il Barone', 'Basta giochi, pezzo di merda. Adesso ti faccio il culo io!', 4);
+    g.ui.say('Il Barone', 'Basta giochi. Adesso ti sistemo io!', 4);
     b.passive = b.invulnerable = false;
     b.alert = true;
     g.ui.boss(b);
     let called = 0;
     while (!b.dead) {
-      if (called < 1 && b.hp < b.maxHp * 0.6) { called = 1; g.add(new Croc(g)).tag = 'b3'; g.ui.say('Il Barone', 'Bestiolina, a cuccia un cazzo: a pranzo!', 3); supplies(g, -30, 8); }
+      if (called < 1 && b.hp < b.maxHp * 0.6) { called = 1; g.add(new Croc(g)).tag = 'b3'; g.ui.say('Il Barone', 'Bestiolina, niente cuccia: a pranzo!', 3); supplies(g, -30, 8); }
       if (called < 2 && b.hp < b.maxHp * 0.3) { called = 2; g.add(new Panther(g, 30, -24)).tag = 'b3'; g.ui.say('Il Barone', 'Finiscilo, ombra nera! Staccagli una chiappa!', 3); supplies(g, 30, 12); }
       g.objective = b.pos;
       g.ui.goal('Sconfiggi il Barone', 'Schiva i razzi: muoviti sempre');
@@ -349,13 +349,13 @@ const m4: Mission = {
     for (const a of g.actors) if (a.team === 'e' && !a.dead) { a.bounty = 0; a.hurt(1e6); }
     yield* wait(g, 2.2);
     yield* talk(g, v3(0, 0, 22.4), 0, ['barone', 'nico'], [
-      ['barone', 'Mi arrendo, cazzo, mi arrendo! Prendi la villa, prendi tutto! Ma non dire allo squalo che ho perso.', 'largo'],
+      ['barone', 'Mi arrendo, mi arrendo! Prendi la villa, prendi tutto! Ma non dire allo squalo che ho perso.', 'largo'],
       ['leo', 'Dov\'è quel bastardo di Ferro? Parla, o il bagno te lo fai tu.'],
-      ['barone', 'Chiuso nella Roccaforte, il cagasotto. Il cancello è d\'acciaio: a mani nude ti rompi le unghie.'],
-      ['nico', 'Mara sta caricando un furgone di botti di Capodanno. Una quantità di botti che fa paura, cazzo.'],
-      ['leo', 'Allora stanotte gli facciamo una festa del cazzo.'],
+      ['barone', 'Chiuso nella Roccaforte, il coniglio. Il cancello è d\'acciaio: a mani nude ti rompi le unghie.'],
+      ['nico', 'Mara sta caricando un furgone di botti di Capodanno. Una quantità di botti che fa paura.'],
+      ['leo', 'Allora stanotte gli facciamo la festa.'],
     ]);
-    g.sms('Sconosciuto', 'So che stai arrivando, Leonardino di merda. Il cancello è chiuso e io non ho paura di te. F.');
+    g.sms('Sconosciuto', 'So che stai arrivando, Leonardino. Il cancello è chiuso e io non ho paura di te. F.');
     g.victory(m4.reward);
   },
 };
@@ -367,11 +367,11 @@ const m5: Mission = {
     g.player.reset(s[0], s[1], s[2]);
     if (cp < 1) {
       yield* talk(g, P, 0, ['tano', 'mara', 'rocco'], [
-        ['tano', 'Ci siamo tutti. Diciotto anni fa eri un moccioso con la merenda fregata. Guardati adesso, cazzo.', 'alto'],
-        ['mara', 'Il furgone è carico. Se prende troppi colpi saltiamo tutti per aria come dei coglioni.'],
-        ['rocco', 'Guido io. Tu tienimi quei bastardi lontani dal culo.'],
+        ['tano', 'Ci siamo tutti. Diciotto anni fa eri un moccioso con la merenda fregata. Guardati adesso.', 'alto'],
+        ['mara', 'Il furgone è carico. Se prende troppi colpi saltiamo tutti per aria.'],
+        ['rocco', 'Guido io. Tu tienimeli lontani.'],
         ['leo', 'Il cancello salta, noi entriamo, Ferro esce a calci in culo. Per sempre.'],
-        ['tano', 'E ricorda, ragazzo: uno stronzo fa paura. Un boss protegge la sua gente.'],
+        ['tano', 'E ricorda, ragazzo: un bullo fa paura. Un boss protegge la sua gente.'],
       ], true);
       g.allies(5);
       const van = g.car('furgone', -13, -2.7, -Math.PI / 2, 0xb9b5a8);
@@ -381,7 +381,7 @@ const m5: Mission = {
         { at: v3(-58, 0, -30), kinds: mix(5, 'scagnozzo', 'rapido') },
         { at: v3(-58, 0, -62), kinds: [...mix(5, 'scagnozzo', 'rapido'), 'gorilla'] },
       ]), 'Il furgone è esploso troppo presto');
-      g.ui.say('Rocco', 'Freno a mano tolto, io salto giù! Al riparo, cazzo, AL RIPARO!', 4);
+      g.ui.say('Rocco', 'Freno a mano tolto, io salto giù! Al riparo, AL RIPARO!', 4);
       yield* wait(g, 2.6);
       van.gone = true;
       if (g.player.car) g.player.exitCar(true);
@@ -389,17 +389,17 @@ const m5: Mission = {
     g.openGate(cp < 2);
     if (cp < 2) {
       g.checkpoint = 1;
-      g.ui.say('Leonardo', 'Cancello aperto! Dentro, cazzo, dentro! Spacchiamogli il culo!', 4);
+      g.ui.say('Leonardo', 'Cancello aperto! Dentro, ragazzi, dentro!', 4);
       refill(g, 6);
       supplies(g, -60, -92);
       yield* wait(g, 0.5);
       g.squad(['gorilla', 'scagnozzo', 'scagnozzo', 'scagnozzo', 'gorilla', 'scagnozzo', 'rapido', 'rapido'], FORT.x + 8, FORT.z, 13, true, 'f3');
       yield* clear(g, 'f3', 'Conquista il cortile della Roccaforte', v3(FORT.x + 9, 0, FORT.z));
       yield* talk(g, v3(FORT.x + 12, 0, FORT.z), -Math.PI / 2, ['ferro'], [
-        ['ferro', 'Ma guarda che merda mi porta il vento: Leonardino della seconda B.', 'largo'],
-        ['leo', 'Ferro. Nel 2009 eravate in cinque contro uno. Che grandi uomini del cazzo.'],
+        ['ferro', 'Ma guarda chi mi porta il vento: Leonardino della seconda B.', 'largo'],
+        ['leo', 'Ferro. Nel 2009 eravate in cinque contro uno. Che grandi uomini.'],
         ['ferro', 'E tu scappavi piangendo, sfigato. Perché oggi dovrebbe essere diverso?'],
-        ['leo', 'Perché oggi non sono solo, testa di cazzo. E non scappo più.'],
+        ['leo', 'Perché oggi non sono solo. E non scappo più.'],
       ]);
     }
     const flee = v3(-60.7, 0, -40);
@@ -416,7 +416,7 @@ const m5: Mission = {
       while (b.hp > b.maxHp * 0.12 && !b.dead) {
         if (ph < 2 && b.hp < b.maxHp * [0.7, 0.4][ph]) {
           b.invulnerable = true;
-          g.ui.say('Ferro', ph ? 'Zero9, tutti addosso a \'sti bastardi!' : 'Copritemi, coglioni! Scudo attivo!', 4);
+          g.ui.say('Ferro', ph ? 'Zero9, tutti addosso!' : 'Copritemi, idioti! Scudo attivo!', 4);
           g.wave(ph ? ['gorilla', 'rapido', 'rapido', 'scagnozzo'] : ['scagnozzo', 'scagnozzo', 'rapido', 'rapido'], 'r' + ph, 14, 34);
           supplies(g, FORT.x + 12, FORT.z - 8);
           yield* clear(g, 'r' + ph, 'Ferro ha lo scudo: metti fuori gioco i suoi');
@@ -432,9 +432,9 @@ const m5: Mission = {
       g.objective = null;
       b.gone = true;
       yield* talk(g, v3(FORT.x + 12, 0, FORT.z), -Math.PI / 2, ['ferro'], [
-        ['ferro', 'Basta, cazzo! Ho… ho un appuntamento! Andate tutti affanculo!', 'largo'],
-        ['leo', 'Quel cagasotto scappa verso l\'auto. Nico, le chiavi, muoviti!'],
-        ['nico', 'Falco GT, serbatoio pieno, davanti al cancello! Vagli a spaccare il culo, capo!'],
+        ['ferro', 'Basta! Ho… ho un appuntamento! Non finisce qui!', 'largo'],
+        ['leo', 'Quel vigliacco scappa verso l\'auto. Nico, le chiavi, muoviti!'],
+        ['nico', 'Falco GT, serbatoio pieno, davanti al cancello! Vallo a prendere, capo!'],
       ]);
       g.player.pos.set(GATE.x + 3.4, 0, GATE.z);
     }
@@ -447,7 +447,7 @@ const m5: Mission = {
     fc.hp = fc.maxHp = 620;
     fc.wander(v3(-58, 0, -58), v3(-58, 0, 0));
     g.later(12, () => { if (g.mode === 'play') hunter(g, 'inseg'); });
-    g.ui.say('Leonardo', 'Stavolta sei tu che scappi, Ferro, pezzo di merda!', 4);
+    g.ui.say('Leonardo', 'Stavolta sei tu che scappi, Ferro!', 4);
     yield* must(g, chase(g, fc, 'Ferma l\'auto di Ferro'), 'Ferro è fuggito');
     g.sweep('inseg');
     for (const a of g.actors) if (a.team === 'e' && !a.dead) a.hurt(1e6);
@@ -455,16 +455,16 @@ const m5: Mission = {
     yield* wait(g, 1.8);
     if (g.player.car) g.player.exitCar(true);
     yield* talk(g, P, 0, ['ferro', 'tano', 'nico'], [
-      ['ferro', 'Avanti, stronzo, fallo. Vendicati. È quello che farei io.', 'largo'],
-      ['leo', 'Lo so. Per questo tu sei un coglione e io sono il boss.'],
-      ['leo', 'Prendi la prima nave e levati dal cazzo, per sempre. Ah… Ferro?'],
-      ['ferro', 'Che cazzo vuoi ancora?'],
+      ['ferro', 'Avanti, fallo. Vendicati. È quello che farei io.', 'largo'],
+      ['leo', 'Lo so. Per questo tu sei un bullo e io sono il boss.'],
+      ['leo', 'Prendi la prima nave e sparisci, per sempre. Ah… Ferro?'],
+      ['ferro', 'Che vuoi ancora?'],
       ['leo', 'Mi devi una merenda, stronzo.'],
-      ['nico', 'Leonese è nostra, porca miseria! Capo, e adesso che cazzo facciamo?'],
-      ['leo', 'Da bambino sognavo di conquistare tutto il pianeta. Tano, hai una cazzo di mappa del mondo?'],
-      ['tano', 'Ragazzo mio, ce l\'ho in tasca dal 1996. Era ora che me la chiedessi, minchia.'],
+      ['nico', 'Leonese è nostra, porca miseria! Capo, e adesso che facciamo?'],
+      ['leo', 'Da bambino sognavo di conquistare tutto il pianeta. Tano, hai una mappa del mondo?'],
+      ['tano', 'Ragazzo mio, ce l\'ho in tasca dal 1996. Era ora che me la chiedessi.'],
     ]);
-    g.sms('Zio Tano', 'Leonese è tua, ragazzo. Adesso alza il culo e girala: in questi anni ho nascosto venti leoni d\'oro per te. Trovali.');
+    g.sms('Zio Tano', 'Leonese è tua, ragazzo. Adesso girala tutta: in questi anni ho nascosto venti leoni d\'oro per te. Trovali.');
     g.victory(m5.reward);
   },
 };
@@ -488,10 +488,10 @@ export function* openWorld(g: Game): Script {
     save.d.tour = true;
     save.write();
     yield* talk(g, P, 0, ['tano', 'nico'], [
-      ['tano', 'La città è tutta tua, ragazzo. Prendi la macchina che ti pare: se qualcuno rompe i coglioni, digli chi sei.', 'alto'],
+      ['tano', 'La città è tutta tua, ragazzo. Prendi la macchina che ti pare: se qualcuno rompe, digli chi sei.', 'alto'],
       ['nico', 'I simboli sul radar siamo noi! C\'è sempre un casino da fare: corse, scorte, inseguimenti, pizze…'],
-      ['tano', 'E Mara compra le auto che freghi. Non chiederle dove finiscono, che s\'incazza.'],
-      ['leo', 'Con i soldi potenziamo le armi. E poi andiamo a rompere il culo al resto del mondo.'],
+      ['tano', 'E Mara compra le auto che freghi. Non chiederle dove finiscono, che s\'arrabbia.'],
+      ['leo', 'Con i soldi potenziamo le armi. E poi andiamo a prenderci il resto del mondo.'],
     ]);
   }
   let patrolT = g.time + 20, allyT = g.time + 20;
@@ -530,9 +530,9 @@ export function* conquest(g: Game, c: Country, cp = 0): Script {
   // le difese crescono con il livello del paese: servono armi potenziate
   const tough = (list: Goon[]) => { for (const s of list) { s.hp = s.maxHp *= 0.85 + L * 0.13; s.mul = 0.8 + L * 0.07; } return list; };
   yield* talk(g, v3(0, 0, 104), Math.PI, ['rocco', 'nico'], [
-    ['rocco', `Siamo arrivati, cazzo: ${c.region}. Laggiù c'è ${c.name}.`, 'largo'],
-    ['nico', pick(['Ho letto che qui si mangia da dio, cazzo!', 'Capo, la bandiera la tengo io, e guai a chi rompe!', 'Difesa livello ' + L + '. Ho visto di peggio. Forse. No, siamo fottuti.'])],
-    ['leo', `Nova Leone, avanti! Qui comandano quegli stronzi dei ${rival}: stasera ${c.name} avrà un nuovo boss, cazzo.`],
+    ['rocco', `Siamo arrivati: ${c.region}. Laggiù c'è ${c.name}.`, 'largo'],
+    ['nico', pick(['Ho letto che qui si mangia da dio!', 'Capo, la bandiera la tengo io, e guai a chi rompe!', 'Difesa livello ' + L + '. Ho visto di peggio. Forse. No, siamo nei guai.'])],
+    ['leo', `Nova Leone, avanti! Qui comandano i ${rival}: stasera ${c.name} avrà un nuovo boss.`],
   ], true);
   g.car('blindata', 5.75, 92, Math.PI, 0x101113).hp = 900;
   g.car('suv', -5.75, 92, Math.PI, 0x2c4434);
