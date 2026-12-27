@@ -144,6 +144,7 @@ class Sfx {
   }
   private eng?: { g: GainNode; o: OscillatorNode[]; f: BiquadFilterNode; sk: GainNode };
   /** Motore dell'auto: k 0…1 di giri, gas 0…1, slitta 0…1; spento con on=false. */
+  /** `k`: giri del motore da 0 a 1, gli stessi del contagiri. */
   engine(on: boolean, k = 0, gas = 0, slip = 0) {
     const c = this.ctx;
     if (!c || (!on && !this.eng)) return;
@@ -163,8 +164,7 @@ class Sfx {
       this.eng = { g, o, f, sk };
     }
     const { g, o, f, sk } = this.eng, t = c.currentTime;
-    // quattro marce finte: i giri salgono e ricadono
-    const gear = Math.min(3, Math.floor(k * 4)), rev = 0.35 + (k * 4 - gear) * 0.5 + gear * 0.06;
+    const rev = 0.25 + k * 0.78;
     o[0].frequency.setTargetAtTime(38 + rev * 85, t, 0.05);
     o[1].frequency.setTargetAtTime(19 + rev * 42.5, t, 0.05);
     f.frequency.setTargetAtTime(220 + rev * 500 + gas * 500, t, 0.08);

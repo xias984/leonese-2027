@@ -137,6 +137,55 @@ function wheelPart(s: Sculpt, r: number, x: number, z: number, side: number, spo
   s.cyl('metal', 0x8d9092, r * 0.17, r * 0.17, 0.27, x, r, z, R, 8);
 }
 
+/** Occhi di chi guida: sinistra, altezza, avanti. */
+export const EYE: Record<CarKind, [number, number, number]> = {
+  berlina: [0.36, 1.25, 0.76], taxi: [0.36, 1.25, 0.76], blindata: [0.38, 1.28, 1.02],
+  sportiva: [0.36, 1.14, 0.42], suv: [0.4, 1.5, 0.92], furgone: [0.42, 1.68, 1.86],
+};
+/** Cofano e muso copiati da una scocca, ammaccature comprese: i triangoli tutti davanti agli occhi di chi guida. */
+export function bonnet(k: CarKind, src: THREE.BufferGeometry) {
+  const p = src.attributes.position, z = EYE[k][2] + 0.05, keep: number[] = [], g = new THREE.BufferGeometry();
+  for (let i = 0; i < p.count; i += 3) if (Math.min(p.getZ(i), p.getZ(i + 1), p.getZ(i + 2)) > z) keep.push(i, i + 1, i + 2);
+  for (const [n, a] of Object.entries(src.attributes) as [string, THREE.BufferAttribute][]) {
+    const q = a.itemSize, from = a.array as Float32Array | Uint8Array, to = from instanceof Uint8Array ? new Uint8Array(keep.length * q) : new Float32Array(keep.length * q);
+    keep.forEach((v, j) => to.set(from.subarray(v * q, v * q + q), j * q));
+    g.setAttribute(n, new THREE.BufferAttribute(to, q, a.normalized));
+  }
+  // il bordo verso il parabrezza finisce sotto la plancia
+  const q = g.attributes.position;
+  for (let i = 0; i < q.count; i++) q.setZ(i, Math.max(q.getZ(i), z + 0.9));
+  return g;
+}
+/** Interni in prima persona: plancia, volante, montanti. Li vede solo chi guida. */
+export function cabin(k: CarKind) {
+  const [ex, ey, ez] = EYE[k], w = CARS[k].W / 2, root = cached(`cab:${k}`, (s) => {
+    s.rbox('matte', 0x1b1d1f, w * 1.8, 0.1, 0.4, 0, ey - 0.36, ez + 0.78, 0.04);
+    s.box('matte', 0x121315, w * 1.76, 0.6, 0.2, 0, ey - 0.7, ez + 0.72);
+    s.rbox('matte', 0x101113, 0.42, 0.08, 0.2, ex, ey - 0.31, ez + 0.66, 0.035);
+    s.box('gloss', 0xc79a3c, w * 1.5, 0.012, 0.01, 0, ey - 0.44, ez + 0.575);
+    s.rbox('matte', 0x17181a, w * 1.6, 0.05, 0.3, 0, ey + 0.3, ez + 0.14, 0.02);
+    for (const x of [-1, 1]) {
+      const a = new THREE.Vector3(x * w * 0.92, ey - 0.34, ez + 0.62), b = new THREE.Vector3(x * w * 0.8, ey + 0.32, ez + 0.16), d = b.clone().sub(a), m = a.clone().add(b).multiplyScalar(0.5);
+      const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize()));
+      s.rbox('matte', 0x17181a, 0.042, d.length(), 0.07, m.x, m.y, m.z, 0.02, [e.x, e.y, e.z]);
+      s.rbox('matte', 0x151618, 0.07, 0.34, 1.5, x * w * 0.88, ey - 0.52, ez + 0.1, 0.03);
+    }
+  }, false);
+  const col = new THREE.Group(), wheel = cached('volante', (s) => {
+    s.add('matte', new THREE.TorusGeometry(0.185, 0.017, 8, 32), 0x0c0d0e);
+    s.rbox('matte', 0x131416, 0.13, 0.1, 0.04, 0, 0, 0.01, 0.02);
+    for (const x of [-1, 1]) s.box('metal', 0x7d8083, 0.1, 0.026, 0.014, x * 0.115, 0, 0.01);
+    s.box('metal', 0x7d8083, 0.026, 0.1, 0.014, 0, -0.115, 0.01);
+    // tacca in alto: si capisce quanto è girato
+    s.box('gloss', 0xf0a63a, 0.022, 0.037, 0.037, 0, 0.185, 0);
+  }, false);
+  col.position.set(ex, ey - 0.37, ez + 0.46);
+  col.rotation.x = 0.4;
+  col.add(wheel);
+  root.add(col);
+  return { root, wheel };
+}
+
 /** Auto ferma: scocca e ruote in una sola mesh. */
 export const carWhole = (k: CarKind, color: number) =>
   cached(`car:${k}:${color}`, (s) => {

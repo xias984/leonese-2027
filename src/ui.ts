@@ -9,6 +9,7 @@ import { clamp, euro, type V3 } from './util';
 import { sfx } from './audio';
 import { TouchControls } from './touch';
 import { Car } from './car';
+import { Dash, kmh } from './dash';
 import { portrait, whoIs } from './scene';
 import { route } from './roads';
 import { DIFFS, RULES } from './rules';
@@ -32,10 +33,10 @@ const KEYS_H: [string, string][] = [
 ];
 const KEYS_C: [string, string][] = [
   ['W / S', 'Gas / freno e retromarcia'], ['A D', 'Sterzo'], ['Spazio', 'Freno a mano: derapa'], ['Mouse', 'Guarda e mira dal finestrino'],
-  ['Click sinistro', 'Spara dal finestrino'], ['H', 'Clacson'], ['F', 'Fari'], ['E', 'Scendi'],
+  ['Click sinistro', 'Spara dal finestrino'], ['V', 'Visuale: dietro l\'auto o dal cruscotto'], ['H', 'Clacson'], ['F', 'Fari'], ['E', 'Scendi'],
 ];
 const KEYS_CT: [string, string][] = [
-  ['Joystick', 'Su: gas. Lati: sterzo. Giù: freno e retromarcia'], ['Freno', 'Rallenta, poi va in retromarcia'], ['Derapa', 'Freno a mano per le curve strette'], ['Spara', 'Spara dal finestrino: aggancia il nemico vicino al mirino'],
+  ['Joystick', 'Sterzo: solo destra e sinistra'], ['Acceleratore', 'Tieni premuto per andare avanti'], ['Freno', 'Tieni premuto: rallenta, da fermo va in retromarcia'], ['Visuale', 'Dietro l\'auto o dal cruscotto'], ['Derapa', 'Freno a mano per le curve strette'], ['Spara', 'Spara dal finestrino: aggancia il nemico vicino al mirino'],
   ['Trascina a destra', 'Guardati attorno: poi la visuale torna dietro l\'auto'], ['Pulsante giallo', 'Sali, ruba o scendi'],
 ];
 const KEYS_T: [string, string][] = [
@@ -81,6 +82,7 @@ export class UI {
   private menuPage: () => void = () => this.menu();
   private busy = false;
   private pad: TouchControls;
+  private dash: Dash;
   private way: V3[] = [];
   private wayT = 0;
   private els = new Map<string, HTMLElement>();
@@ -106,6 +108,7 @@ export class UI {
         <div id="say"></div><div id="toast"></div>
         <div id="banner"></div><div id="title"></div>
         <div id="heli" hidden></div>
+        <canvas id="dash" hidden></canvas>
         <div id="wp" hidden><i></i><span></span></div>
         <div id="use" class="donly" hidden></div>
         <button id="notice" data-act="tel" data-v="messaggi"></button>
@@ -139,6 +142,7 @@ export class UI {
       this.act(b.dataset.act!, b.dataset.v ?? '');
     }, { passive: false });
     this.pad = new TouchControls(g, $('#touch'));
+    this.dash = new Dash($<HTMLCanvasElement>('#dash'));
     this.root.addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
       if (t.id === 'cerca') this.list();
@@ -819,7 +823,11 @@ export class UI {
     }
     const he = this.el('heli');
     if (he.hidden !== (!v && !c)) he.hidden = !v && !c;
-    if (c) this.html('heli', `<span>${c.name}</span><span><b>${Math.round(Math.abs(c.speed) * 3.6 * 1.25)} km/h</b></span><span>Carrozzeria <b>${Math.round((c.hp / c.maxHp) * 100)}%</b></span>`);
+    // dal posto di guida la velocità si legge sul quadro
+    const eye = pl.dash;
+    if (this.el('dash').hidden === eye) { this.el('dash').hidden = !eye; this.hudEl.classList.toggle('dash', eye); }
+    if (c && eye && (!i.touch || this.tick % 2)) this.dash.draw({ speed: c.speed, rpm: pl.gear.rpm, gear: pl.gear.label, metres: pl.trip, lights: pl.torch, brake: i.key('Space'), fault: c.hp < c.maxHp * 0.35 });
+    if (c) this.html('heli', `<span>${c.name}</span>${eye ? '' : `<span><b>${Math.round(kmh(c.speed))} km/h</b></span>`}<span>Carrozzeria <b>${Math.round((c.hp / c.maxHp) * 100)}%</b></span>`);
     this.mate();
     const near = !v && !c && g.mode === 'play' ? (pl.use?.label ?? '') : '';
     this.el('use').hidden = !near;

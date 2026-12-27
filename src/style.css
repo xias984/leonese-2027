@@ -255,15 +255,39 @@ html.touch .grid kbd, html.touch .hbtns kbd { display: none; }
 #touch .sali { --s: 66px; --x: 110px; --y: 128px; }
 #touch .scendi { --s: 66px; --x: 110px; --y: 54px; }
 #touch .razzi { --s: 64px; --x: 24px; --y: 170px; }
-#touch .freno { --s: 72px; --x: 110px; --y: 78px; }
-#touch .derapa { --s: 60px; --x: 34px; --y: 8px; }
-#touch .clacson { --s: 54px; --x: 104px; --y: 14px; }
-#touch[data-mode='foot'] .tb:is(.fly, .drive):not(.foot), #touch[data-mode='fly'] .tb:is(.foot, .drive), #touch[data-mode='drive'] .tb:is(.foot, .fly):not(.drive) { display: none; }
+#touch[data-mode='foot'] .tb:is(.fly, .drive):not(.foot), #touch[data-mode='fly'] .tb:is(.foot, .drive), #touch[data-mode='drive'] .tb:is(.foot, .fly):not(.drive), #touch[data-mode='seat'] .tb:is(.foot, .fly, .drive):not(.foot.drive) { display: none; }
 #touch .use { position: absolute; left: 50%; transform: translateX(-50%); min-height: 50px; padding: 0 20px; border-radius: 25px; white-space: nowrap; background: var(--amber); border: 0; color: #17120a; font-weight: 700; }
 
 /* al volante il pulsante per scendere si sposta sopra il joystick, per non coprire la strada */
-#touch[data-mode='drive'] .use { margin-left: 0; left: calc(var(--sl) + 16px); transform: none; bottom: calc(var(--sb) + 152px); min-height: 44px; padding: 0 16px; font-size: 14px; }
-@media (orientation: portrait) { #touch[data-mode='drive'] .use { bottom: calc(var(--sb) + 172px); } }
+#touch:is([data-mode='drive'], [data-mode='seat']) .use { margin-left: 0; left: calc(var(--sl) + 16px); transform: none; bottom: calc(var(--sb) + 152px); min-height: 44px; padding: 0 16px; font-size: 14px; }
+@media (orientation: portrait) { #touch:is([data-mode='drive'], [data-mode='seat']) .use { bottom: calc(var(--sb) + 172px); } }
+
+/* al volante: a sinistra uno sterzo che scorre solo in orizzontale, a destra i due pedali sotto il pollice */
+#touch { --pw: 84px; --ph: 112px; --sw: 150px; }
+#touch[data-mode='drive'] .stick { width: var(--sw); height: 76px; border-radius: 38px; }
+#touch[data-mode='drive'] .stick::before, #touch[data-mode='drive'] .stick::after { content: ''; position: absolute; top: 50%; width: 11px; height: 11px; margin-top: -6px; border: solid rgba(255, 255, 255, 0.75); border-width: 3px 0 0 3px; }
+#touch[data-mode='drive'] .stick::before { left: 13px; transform: rotate(-45deg); }
+#touch[data-mode='drive'] .stick::after { right: 13px; transform: rotate(135deg); }
+#touch :is(.gas, .freno) { --y: 10px; width: var(--pw); height: var(--ph); border-radius: 16px; gap: 6px; }
+#touch :is(.gas, .freno) svg { width: 44px; height: 44px; }
+#touch :is(.gas, .freno) span { font-size: calc(var(--pw) * 0.15); }
+#touch .gas { --x: 12px; background: rgba(58, 122, 62, 0.62); }
+#touch .gas.down { background: rgba(104, 196, 104, 0.85); }
+#touch .freno { --x: calc(20px + var(--pw)); background: rgba(150, 40, 30, 0.62); }
+#touch .freno.down { background: rgba(240, 90, 60, 0.9); }
+#touch .derapa { --s: 58px; --x: calc(28px + var(--pw) * 2); --y: 66px; }
+#touch .clacson { --s: 48px; --x: calc(33px + var(--pw) * 2); --y: 10px; }
+#touch .vista { --s: 48px; --x: calc(33px + var(--pw) * 2); --y: calc(var(--ph) + 20px); }
+#touch[data-mode='drive'] .spara { --s: 66px; --y: calc(var(--ph) + 18px); }
+#touch[data-mode='drive'] .ricarica { --s: 48px; --x: 86px; --y: calc(var(--ph) + 20px); }
+#touch[data-mode='drive'] .arma { --s: 48px; --x: 140px; --y: calc(var(--ph) + 20px); }
+
+/* quadro strumenti della visuale dal cruscotto */
+#hud { --dw: min(440px, 32vw); --db: 12px; }
+#dash { position: absolute; left: 50%; bottom: var(--db); width: var(--dw); height: calc(var(--dw) * 0.4167); margin-left: calc(var(--dw) / -2); }
+html:not(.touch) #hud.dash #place { max-width: calc(50vw - var(--dw) / 2 - 254px); line-height: 1.15; }
+html:not(.touch) #hud.dash #toast { bottom: calc(var(--db) + var(--dw) * 0.4167 + 14px); }
+html:not(.touch) #hud.dash #say { bottom: calc(var(--db) + var(--dw) * 0.4167 + 62px); }
 
 /* HUD touch */
 .touch #use { display: none; }
@@ -300,6 +324,27 @@ html.touch .grid kbd, html.touch .hbtns kbd { display: none; }
   .touch #heli { right: calc(var(--sr) + 12px); top: calc(var(--st) + 116px); bottom: auto; }
   #touch .use { bottom: calc(var(--sb) + 330px); }
   #touch .tb, #touch .stick { margin-bottom: 14px; }
+  /* al volante: pedali, poi una fila di pulsanti, poi il quadro con una colonna di pulsanti a lato */
+  #touch { --pw: clamp(70px, 22vw, 92px); --ph: clamp(88px, 15dvh, 132px); --sw: clamp(124px, 38vw, 150px); }
+  #touch[data-mode='drive'] .stick { left: calc(var(--sl) + 14px); }
+  #touch[data-mode='drive'] .use { bottom: calc(var(--sb) + var(--ph) + 34px); }
+  #touch[data-mode='drive'] .spara { --s: 62px; --y: calc(var(--ph) + 18px); }
+  #touch .derapa { --s: 54px; --x: 82px; --y: calc(var(--ph) + 22px); }
+  #touch .clacson { --s: 46px; --x: 142px; --y: calc(var(--ph) + 26px); }
+  #touch .vista { --x: 14px; --y: calc(var(--ph) + 90px); }
+  #touch[data-mode='drive'] .ricarica { --x: 14px; --y: calc(var(--ph) + 144px); }
+  #touch[data-mode='drive'] .arma { --x: 14px; --y: calc(var(--ph) + 198px); }
+  .touch #hud { --dw: min(360px, 100vw - 86px - var(--sl) - var(--sr)); --db: calc(var(--sb) + clamp(88px, 15dvh, 132px) + 104px); }
+  .touch #dash { left: calc(var(--sl) + 12px); margin-left: 0; }
+  #touch[data-mode='drive'] ~ #hud #say { left: calc(50% - 32px); width: calc(100vw - 92px); }
+  .touch #hud.dash #say { bottom: calc(var(--db) + var(--dw) * 0.4167 + 12px); }
+}
+@media (orientation: portrait) and (max-width: 350px) {
+  #touch[data-mode='drive'] .use { left: calc(var(--sl) + 8px); padding: 0 9px; font-size: 12px; }
+  #touch[data-mode='drive'] .spara { --s: 54px; }
+  #touch .derapa { --s: 48px; --x: 72px; }
+  #touch .clacson { --s: 42px; --x: 126px; }
+  .touch #hud { --dw: calc(100vw - 108px); }
 }
 @media (orientation: landscape) {
   .touch #hud .tl { left: calc(var(--sl) + 122px); top: calc(var(--st) + 10px); max-width: calc(100vw - 122px - 250px - var(--sl) - var(--sr)); }
@@ -309,7 +354,21 @@ html.touch .grid kbd, html.touch .hbtns kbd { display: none; }
   .touch #title { top: 20%; }
   .touch #heli { left: calc(var(--sl) + 14px); right: auto; top: calc(var(--st) + 114px); bottom: auto; text-align: left; }
   #touch .use { bottom: calc(var(--sb) + 96px); margin-left: -20px; }
+  /* al volante la fascia libera al centro sta tra lo sterzo e i pedali */
+  .touch #hud { --side: 270px; --dl: calc(var(--sl) + 184px); --dr: calc(var(--sr) + var(--side)); --dw: min(400px, 88dvh, 100vw - var(--dl) - var(--dr)); --db: calc(var(--sb) + 6px); }
+  .touch #dash { left: calc(var(--dl) + (100vw - var(--dl) - var(--dr) - var(--dw)) / 2); margin-left: 0; }
+  #touch[data-mode='drive'] ~ #hud #say { left: var(--dl); width: calc(100vw - var(--dl) - var(--dr)); transform: none; margin-left: 0; }
+  .touch #hud.dash #say { bottom: calc(var(--db) + var(--dw) * 0.4167 + 8px); }
 }
+@media (orientation: landscape) and (max-width: 720px) {
+  #touch { --pw: 72px; --sw: 136px; }
+  #touch .vista { --x: 184px; }
+  #touch[data-mode='drive'] .ricarica { --x: 82px; }
+  #touch[data-mode='drive'] .arma { --x: 133px; }
+  #touch[data-mode='drive'] .stick { left: calc(var(--sl) + 12px); }
+  .touch #hud { --side: 244px; --dl: calc(var(--sl) + 158px); }
+}
+@media (orientation: landscape) and (max-height: 340px) { #touch[data-mode='drive'] .use { bottom: calc(var(--sb) + 116px); } }
 
 /* scenette touch: si avanza toccando ovunque */
 .touch #talk { pointer-events: auto; touch-action: none; --bar: max(calc((100dvh - 100vw / 2.39) / 2), calc(58px + var(--sb))); }

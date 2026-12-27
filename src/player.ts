@@ -13,6 +13,7 @@ import { heliModel } from './models';
 import { angDiff, clamp, damp, dampAng, dist2D, rand, v3, type V3 } from './util';
 import { save, W, WEAPONS, type WeaponId } from './weapons';
 import { sfx } from './audio';
+import { Gearbox } from './dash';
 import { followHeli } from './coop';
 
 /** Azione disponibile in questo momento: un solo tasto (E o il pulsante giallo) per tutto. */
@@ -182,6 +183,15 @@ export class Player extends Actor {
   /** Auto dell'amico su cui si viaggia da passeggero. */
   passenger: Car | null = null;
   get ride() { return this.car ?? this.passenger; }
+  /** Marce e giri simulati dell'auto su cui si viaggia; metri percorsi da quando si è al volante. */
+  readonly gear = new Gearbox();
+  trip = 0;
+  /** Visuale scelta (tasto V o pulsante Visuale): vale fino a quando si scende. */
+  private cockpit = false;
+  /** Si sta guardando la strada dal posto di guida. */
+  get dash() { return this.cockpit && !!this.car && !this.glide && !this.dead; }
+  /** Auto di cui si vedono gli interni. */
+  private seen: Car | null = null;
   private lookT = 0;
   torch = false;
   aiming = false;
@@ -400,6 +410,8 @@ export class Player extends Actor {
       g.map.col.resolve(v.pos, v.r, 1.7);
       g.ui.say('Automobilista', Civil.complaint(), 3);
     }
+    this.cockpit = false;
+    this.trip = 0;
     c.wake();
     c.tune();
     c.driver = 'giocatore';
@@ -770,10 +782,17 @@ export class Player extends Actor {
   }
   private driving(dt: number, c: Car) {
     const g = this.g, i = g.input, p = this.pos;
-    // sul joystick la diagonale non deve togliere gas
-    const gas = i.touch ? clamp(i.fwd * 1.6, -1, 1) : i.fwd, st = i.touch ? clamp(i.side * 1.15, -1, 1) : i.side;
-    const boarding = !!this.glide;
-    c.drive(dt, boarding || (c.burn >= 0 && c.hp <= 0) ? 0 : gas, st, i.key('Space'));
+    // con il pollice su entrambi i pedali vince il freno, senza finire in retromarcia
+    const gas = i.touch && i.key('KeyW') && i.key('KeyS') ? (c.speed > 0.5 ? -1 : 0) : i.fwd;
+    const boarding = !!this.glide, yaw0 = c.yaw;
+    c.drive(dt, boarding || (c.burn >= 0 && c.hp <= 0) ? 0 : gas, i.side, i.key('Space'));
+    this.trip += Math.abs(c.speed) * dt;
+    if (i.hit('KeyV')) {
+      this.cockpit = !this.cockpit;
+      this.yaw = c.yaw;
+      this.pitch = this.cockpit ? -0.07 : -0.13;
+      sfx.click();
+    }
     p.copy(c.pos);
     this.vel.copy(c.vel);
     this.r = 1.2; this.h = 1.5; this.flying = false; this.aiming = false; this.swim = false; this.grounded = true;
@@ -787,10 +806,16 @@ export class Player extends Actor {
     if (c.burn > 0) g.ui.toast('Sta per saltare tutto: scendi, presto!', 0.4);
     // la visuale torna dietro l'auto quando non la si muove
     this.lookT += dt;
+    const eye = this.dash;
+    // al posto di guida lo sguardo gira insieme all'auto, e la testa non fa il giro completo
+    if (eye) {
+      this.yaw = c.yaw + clamp(angDiff(yaw0, this.yaw), -1.9, 1.9);
+      this.pitch = clamp(this.pitch, -0.6, 0.5);
+    }
     if (this.lookT > 0.9 && Math.abs(c.speed) > 2) {
       const k = clamp((this.lookT - 0.9) / 0.8, 0, 1);
-      this.yaw = dampAng(this.yaw, c.yaw, c.speed > 0 ? 2.8 * k : 0, dt);
-      this.pitch = damp(this.pitch, -0.13, 2, dt);
+      this.yaw = dampAng(this.yaw, c.yaw, eye ? 5 * k : c.speed > 0 ? 2.8 * k : 0, dt);
+      this.pitch = damp(this.pitch, eye ? -0.07 : -0.13, 2, dt);
     }
     if (i.hit('KeyF')) { this.torch = !this.torch; sfx.click(); }
     if (i.hit('KeyH')) { sfx.horn(); g.scare(p, 14); }
@@ -900,17 +925,30 @@ export class Player extends Actor {
     }
     if (this.mag <= 0) this.reload();
   }
+  /** Mostra gli interni dell'auto indicata e rimette a posto quella di prima. */
+  peek(c: Car | null) {
+    if (this.seen === c) return;
+    this.seen?.inside(false);
+    c?.inside(true);
+    this.seen = c;
+  }
   camera(dt: number) {
     const g = this.g, cam = g.stage.cam, cut = dt >= 0.5;
     const cp = Math.cos(this.pitch);
     const look = v3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
     const right = v3(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
     let pivot: V3, want: number, fov = 62;
-    const mode = this.vehicle ? 2 : this.ride ? 1 : 0;
+    const dash = this.dash ? this.car : null;
+    this.peek(dash);
+    const mode = this.vehicle ? 2 : dash ? 3 : this.ride ? 1 : 0;
     if (this.vehicle) {
       pivot = v3(this.vehicle.pos.x, this.vehicle.pos.y + 4.6, this.vehicle.pos.z);
       want = 14;
       fov = 66;
+    } else if (dash) {
+      pivot = dash.eye(v3());
+      want = 0;
+      fov = 66 + Math.min(12, Math.abs(dash.speed) * 0.35);
     } else if (this.ride) {
       const c = this.ride, big = c.spec.H > 1.7;
       pivot = v3(c.pos.x, c.pos.y + (big ? 2.5 : 1.95), c.pos.z);
@@ -930,17 +968,18 @@ export class Player extends Actor {
       if (this.aiming) fov = 46;
       else if (Math.hypot(this.vel.x, this.vel.z) > 6) fov = 67;
     }
-    // da piedi ad auto e viceversa il punto d'osservazione scorre, non salta
-    if (cut || this.mode < 0) this.off.set(0, 0, 0);
+    // da piedi ad auto e viceversa il punto d'osservazione scorre, non salta; dentro e fuori dall'abitacolo si stacca
+    const snap = cut || this.mode < 0 || (mode === 3) !== (this.mode === 3);
+    if (snap) this.off.set(0, 0, 0);
     else if (mode !== this.mode) { this.off.add(this.pivot).sub(pivot); if (this.off.length() > 9) this.off.set(0, 0, 0); }
-    if (cut || this.mode < 0) { this.want = want; this.dist = want; }
+    if (snap) { this.want = want; this.dist = want; }
     this.mode = mode;
     this.pivot.copy(pivot);
     this.off.multiplyScalar(Math.exp(-6 * dt));
     pivot.add(this.off);
     this.want = damp(this.want, want, this.aiming ? 11 : 5, dt);
     const hit = g.map.col.ray(pivot.x, pivot.y, pivot.z, -look.x, -look.y, -look.z, this.want + 0.3, true) - 0.3;
-    let d = clamp(hit, 0.35, this.want);
+    let d = dash ? 0 : clamp(hit, 0.35, this.want);
     const gy = g.map.ground(pivot.x, pivot.z) + 0.25;
     if (look.y > 0 && pivot.y - look.y * d < gy) d = Math.max(0.35, (pivot.y - gy) / look.y);
     this.dist = d < this.dist ? damp(this.dist, d, 32, dt) : damp(this.dist, d, 5, dt);

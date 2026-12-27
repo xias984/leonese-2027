@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import type { Game } from './game';
 import { Actor, BURNT } from './actors';
-import { CARS, carRig, carWhole, type CarKind, type CarSpec } from './carmodels';
+import { bonnet, cabin, CARS, carRig, carWhole, EYE, type CarKind, type CarSpec } from './carmodels';
 import type { Box } from './physics';
 import { green, lane, route, wander, type Way } from './roads';
 import { save } from './weapons';
-import { angDiff, cached, clamp, damp, rand, v3, type V3 } from './util';
+import { angDiff, cached, clamp, damp, MAT, rand, v3, type V3 } from './util';
 import { sfx } from './audio';
 import { Dents } from './dents';
 import { SPEC } from './props';
@@ -46,6 +46,11 @@ export class Car extends Actor {
   private tilt = new THREE.Group();
   private rig: ReturnType<typeof carRig> | null = null;
   dents: Dents | null = null;
+  private cab: ReturnType<typeof cabin> | null = null;
+  private hood = new THREE.Mesh(undefined, MAT.uber);
+  /** Scocca e versione da cui è stato copiato il cofano. */
+  private hoodOf: THREE.BufferAttribute | null = null;
+  private hoodV = -1;
 
   private roll = 0;
   private nod = 0;
@@ -86,6 +91,29 @@ export class Car extends Actor {
     this.tilt.clear();
     this.tilt.add(this.rig.body);
     for (const w of this.rig.wheels) this.root.add(w.pivot);
+  }
+  /** Dal posto di guida si vedono abitacolo e cofano; il resto della scocca, da dentro, coprirebbe la strada. */
+  inside(on: boolean) {
+    if (on && !this.cab) { this.cab = cabin(this.kind); this.cab.root.add(this.hood); this.tilt.add(this.cab.root); }
+    if (this.cab) this.cab.root.visible = on;
+    if (!this.rig) return;
+    if (on) this.reskin();
+    this.rig.body.visible = !on;
+    for (const w of this.rig.wheels) w.pivot.visible = !on;
+  }
+  /** Ricopia il cofano quando un urto ha deformato la scocca. */
+  private reskin() {
+    const m = this.rig!.body.children[0] as THREE.Mesh, p = m.geometry.attributes.position as THREE.BufferAttribute;
+    if (p === this.hoodOf && p.version === this.hoodV) return;
+    this.hoodOf = p;
+    this.hoodV = p.version;
+    this.hood.geometry.dispose();
+    this.hood.geometry = bonnet(this.kind, m.geometry);
+  }
+  /** Occhi di chi guida, solidali con la scocca. */
+  eye(o: V3) {
+    this.tilt.updateWorldMatrix(true, false);
+    return this.tilt.localToWorld(o.set(...EYE[this.kind]));
   }
   private tuned = false;
   /** Potenziamenti di Volt Motors: valgono per ogni auto guidata da Leonardo. */
@@ -275,10 +303,20 @@ export class Car extends Actor {
     f = Math.abs(f) <= drag && !gas ? 0 : f - Math.sign(f) * drag;
     l *= Math.exp(-(hand ? 1.5 : spec.grip) * dt);
     this.slip = Math.abs(l);
-    this.steer = damp(this.steer, turn, 9, dt);
-    const av = Math.abs(f), lock = this.steer * (0.62 / (1 + av * 0.028));
+    const av = Math.abs(f), lock = 0.62 / (1 + av * 0.028);
     const lim = Math.min(2.3, 23 / Math.max(1, av));
-    const w = clamp((f * Math.tan(lock)) / 2.7, -lim, lim) * (hand ? 1.55 : 1);
+    let w: number;
+    if (this.driver === 'giocatore') {
+      // stessa svolta massima di sempre, ma distribuita su tutta la corsa: prima in velocità bastava un quarto di sterzo
+      // per arrivare al limite e l'auto scattava. Si gira un po' più piano andando forte e si raddrizza in fretta
+      const ease = Math.abs(turn) < Math.abs(this.steer) || turn * this.steer < 0;
+      this.steer = damp(this.steer, turn, ease ? 11 : 10 - Math.min(3, av * 0.12), dt);
+      w = Math.sign(f) * this.steer * Math.min((av * Math.tan(lock)) / 2.7, lim);
+    } else {
+      this.steer = damp(this.steer, turn, 9, dt);
+      w = clamp((f * Math.tan(this.steer * lock)) / 2.7, -lim, lim);
+    }
+    if (hand) w *= 1.55;
     this.yawV = damp(this.yawV, 0, 5, dt);
     this.yaw -= (w + this.yawV) * dt;
     vel.x = s * f - c * l;
@@ -465,6 +503,7 @@ export class Car extends Actor {
     this.root.rotation.y = this.yaw;
     this.tilt.rotation.set(this.nod, 0, this.roll);
     if (!this.rig) return;
+    if (this.cab?.root.visible) { this.cab.wheel.rotation.z = this.steer * 1.9; this.reskin(); }
     for (const w of this.rig.wheels) {
       w.spin.rotation.x = this.spin;
       if (w.front) w.pivot.rotation.y = -this.steer * 0.5;

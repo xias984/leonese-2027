@@ -581,7 +581,7 @@ export class Game {
   carTip() {
     if (this.tipCar) return;
     this.tipCar = true;
-    this.ui.toast(this.input.touch ? 'Joystick: gas e sterzo · Freno: rallenta e retromarcia · Derapa: freno a mano' : 'W gas · S freno e retromarcia · A D sterzo · Spazio freno a mano · Click spara · H clacson · E scendi', 7);
+    this.ui.toast(this.input.touch ? 'Joystick: sterzo · Acceleratore e Freno a destra (da fermo il Freno fa retromarcia) · Derapa: freno a mano · Visuale: cruscotto' : 'W gas · S freno e retromarcia · A D sterzo · Spazio freno a mano · V visuale dal cruscotto · Click spara · H clacson · E scendi', 7);
   }
   /** Spaventa i passanti vicini. */
   scare(p: V3, r: number) {
@@ -920,7 +920,9 @@ export class Game {
       sfx.music(true);
       if (pl.vehicle) sfx.rotor(pl.vehicle.power * 0.9);
       const c = pl.ride;
-      sfx.engine(!!c, c ? Math.min(1, Math.abs(c.speed) / c.spec.max) : 0, c ? Math.abs(this.input.fwd) : 0, c && c.slip > 3 ? c.slip / 9 : 0);
+      const pedal = this.input.fwd, gas = pl.car && pl.car.speed * pedal < -0.5 ? 0 : Math.abs(pedal);
+      if (c) pl.gear.update(dt, c.speed, c.spec.max, gas);
+      sfx.engine(!!c, pl.gear.rev, c ? gas : 0, c && c.slip > 3 ? c.slip / 9 : 0);
       if ((this.placeT -= dt) < 0) { this.placeT = 0.5; this.ui.place(this.map.place(pl.pos.x, pl.pos.z)); }
     }
   }

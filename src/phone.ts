@@ -1,5 +1,6 @@
 import type { Game } from './game';
 import { ACTIVITIES, kerb } from './activities';
+import { kmh } from './dash';
 import { CARS, paintFor, type CarKind } from './carmodels';
 import { count, FIND, findAll, foundAll, TOTAL, type FindKind } from './explore';
 import { CAST, portrait, whoIs, type Who } from './scene';
@@ -86,7 +87,7 @@ export function phonePage(g: Game, app: App, arg = ''): { title: string; body: s
   }
   if (app === 'garage') {
     const l = save.d.garage as CarKind[];
-    return { title: 'Garage', body: l.map((k) => row(dot('#4f7f8f', CARS[k].name[0]), CARS[k].name, `${Math.round(CARS[k].max * 4.5)} km/h`, 'telfai', `auto:${k}`, '<u>Fatti portare</u>')).join('') || '<p class="pnote">Nessuna auto tua. Per ora. Vai da Volt Motors, o prendine una in prestito.</p>' };
+    return { title: 'Garage', body: l.map((k) => row(dot('#4f7f8f', CARS[k].name[0]), CARS[k].name, `${Math.round(kmh(CARS[k].max))} km/h`, 'telfai', `auto:${k}`, '<u>Fatti portare</u>')).join('') || '<p class="pnote">Nessuna auto tua. Per ora. Vai da Volt Motors, o prendine una in prestito.</p>' };
   }
   if (app === 'esplora') {
     const bar = (k: FindKind) => { const n = count(k), t = TOTAL[k]; return `<div class="pbar">${dot(FIND[k].color, FIND[k].icon)}<span><b>${FIND[k].all}</b><i><em style="width:${(n / t) * 100}%"></em></i></span><b>${n}/${t}</b></div>`; };

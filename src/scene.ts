@@ -94,6 +94,7 @@ export class Scene {
       const a = s.yaw + (i - (n - 1) / 2) * 0.72, d = 1.95 + (n > 2 ? 0.35 : 0);
       this.put(w, v3(s.at.x + Math.sin(a) * d, y, s.at.z + Math.cos(a) * d), a + Math.PI);
     });
+    g.player.peek(null);
     // sgombera il set: chi è troppo vicino sparisce per la durata della scena
     for (const o of [g.player.root, ...g.actors.filter((a) => Math.hypot(a.pos.x - s.at.x, a.pos.z - s.at.z) < 11).map((a) => a.root)]) if (o.visible) { o.visible = false; this.hid.push(o); }
     g.fx.marker(null);
