@@ -201,6 +201,20 @@ summary { cursor: pointer; font-size: 18px; font-weight: 700; padding: 8px 0; bo
 #ttext s { text-decoration: none; opacity: 0; }
 #tdots { font-style: normal; font-variant-numeric: tabular-nums; }
 
+/* film: schermo nero, scritte e tracciato del cuore */
+#talk.muto .box { visibility: hidden; }
+#talk.solo .bar > * { visibility: hidden; }
+#nero { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.9s; display: grid; place-content: center; justify-items: center; text-align: center; padding: 0 6vw; }
+#nero.on { opacity: 1; }
+#nero.cut { transition: none; }
+#nero h3 { color: var(--amber); font-size: clamp(24px, 3.4vw, 44px); font-weight: 400; letter-spacing: 0.02em; margin: 0 0 6px; animation: rise 1.4s both; }
+#nero h2 { font-size: clamp(110px, 21vw, 300px); line-height: 0.86; animation: rise 1.6s 1.3s both; }
+#nero b { font-size: clamp(26px, 3vw, 40px); }
+#nero p { color: var(--dim); font-size: clamp(16px, 1.5vw, 21px); }
+#nero svg { width: min(620px, 80vw); height: auto; fill: none; stroke: #7fd6a0; stroke-width: 2.4; margin-bottom: 14px; }
+#nero path { stroke-dasharray: 190 900; animation: cuore 1.5s linear infinite; }
+@keyframes cuore { from { stroke-dashoffset: 190; } to { stroke-dashoffset: -760; } }
+
 /* scena introduttiva 2.39:1 */
 #cine { position: absolute; inset: 0; --bar: max(calc((100vh - 100vw / 2.39) / 2), 9vh); }
 #cine .bar { position: absolute; left: 0; right: 0; top: 0; height: var(--bar); background: #000; animation: bar 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
@@ -222,7 +236,7 @@ summary { cursor: pointer; font-size: 18px; font-weight: 700; padding: 8px 0; bo
 .fatal p { max-width: 520px; margin-top: 24px; }
 @media (max-width: 1180px) { .grid { grid-template-columns: 1fr 1fr; } .wm { grid-template-columns: 290px 1fr; } }
 @media (max-height: 760px) { .home { gap: 2.5vh; } h1 { font-size: min(10.5vw, 17vh); } }
-@media (prefers-reduced-motion: reduce) { #cine *, #banner.on { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { #cine *, #nero *, #banner.on { animation: none !important; } #nero path { stroke-dasharray: none; } }
 
 /* ---------- touch e schermi piccoli ---------- */
 html:not(.touch) .tonly, html.touch .donly { display: none; }
@@ -613,7 +627,9 @@ html:not(.touch) .hbtns svg { display: none; }
 html.touch .diff button { min-height: 44px; }
 @media (max-width: 760px), (max-height: 520px) {
   .tel { padding: calc(var(--st) + 6px) calc(var(--sr) + 6px) calc(var(--sb) + 6px) calc(var(--sl) + 6px); }
-  .diff { grid-template-columns: 1fr; }
+  .diff { grid-template-columns: minmax(0, 1fr); }
+  .diff > div { max-width: 420px; }
+  .diff button { flex: 1 1 auto; padding-inline: 8px; }
   .diff small { min-height: 0; }
   .home .diff > span { display: none; }
   .touch #hud > #notice { top: calc(var(--st) + 116px); right: calc(var(--sr) + 10px); width: min(260px, 60vw); }

@@ -3,8 +3,8 @@ import type { Outfit } from './human';
 import { clamp, lerp, rng, type Sculpt } from './util';
 
 /*
- * Leonardo, dal disegno di Leonardo Sacchi: testa pelata, volto realistico e arrabbiato, maglia emo marrone e rosso
- * sangue con la toppa scura sul petto, pantaloni e scarpe neri.
+ * Leonardo, dal disegno di Leonardo Sacchi: testa rasata a macchinetta con la ricrescita che si vede, barba di qualche
+ * giorno, volto realistico e arrabbiato, maglia emo marrone e rosso sangue con la toppa scura sul petto, pantaloni e scarpe neri.
  * Volto e busto sono scolpiti con campi di distanza e "avvolti" una sola volta in una mesh, poi restano in memoria.
  */
 type Field = (x: number, y: number, z: number) => number;
@@ -137,6 +137,77 @@ function skull(open: boolean): Field {
   };
 }
 
+// ---------- capelli rasati e barba corta ----------
+/** Centro del cranio: da qui si misurano gli angoli attorno alla testa (0 = fronte, 180 = nuca). */
+const CROWN: P3 = [0, 0.15, -0.012];
+/** Attaccatura dei capelli: angolo in gradi e quota. Stempiatura leggera, basette davanti all'orecchio, nuca sfumata. */
+const HAIRLINE: [number, number][] = [[0, 0.2005], [11, 0.2015], [24, 0.2075], [33, 0.2035], [41, 0.187], [50, 0.1745], [58, 0.156], [64, 0.128], [69, 0.1], [82, 0.0985], [89, 0.141], [101, 0.153], [113, 0.138], [122, 0.103], [140, 0.079], [180, 0.073]];
+const BEANIE: [number, number][] = [[0, 0.1765], [50, 0.17], [90, 0.147], [180, 0.127]];
+/** Quota di una linea tracciata attorno alla testa, uguale a destra e a sinistra. */
+function level(line: [number, number][], th: number) {
+  const a = (Math.abs(Math.atan2(Math.sin(th), Math.cos(th))) * 180) / Math.PI;
+  let i = 0;
+  while (i < line.length - 2 && a > line[i + 1][0]) i++;
+  const [a0, y0] = line[i], [a1, y1] = line[i + 1];
+  return lerp(y0, y1, step(a, a0, a1));
+}
+const ray = (th: number, ph: number): P3 => [Math.sin(th) * Math.sin(ph), Math.cos(ph), Math.cos(th) * Math.sin(ph)];
+/** Calotta aderente al cranio, dalla cima fino a una linea; `at` riceve quanto si è lontani dal bordo, in metri. */
+function calotte(f: Field, line: [number, number][], nu: number, nv: number, at: (p: P3, n: P3, edge: number, v: number) => { h: number; c: THREE.Color }) {
+  const end: number[] = [];
+  for (let i = 0; i <= nu; i++) {
+    const th = (i / nu) * Math.PI * 2 - Math.PI, y = level(line, th);
+    let a = 0.2, b = 2.5;
+    for (let k = 0; k < 13; k++) { const m = (a + b) / 2; if (hit(f, CROWN, ray(th, m), 0.2)[1] > y) a = m; else b = m; }
+    end.push(a);
+  }
+  return outward(grid(nu, nv, (i, j) => {
+    const th = (i / nu) * Math.PI * 2 - Math.PI, v = j / nv, u = 1 - (1 - v) ** 1.35, p = hit(f, CROWN, ray(th, end[i] * u + 0.0001), 0.2), n = normal(f, p), q = at(p, n, end[i] * (1 - u) * 0.095, v);
+    return { p: [p[0] + n[0] * q.h, p[1] + n[1] * q.h, p[2] + n[2] * q.h] as P3, n, c: q.c };
+  }, [0, 0, 0]), CROWN);
+}
+/** Dove cresce la barba: basette, mascella, mento, sotto il mento e sopra il labbro. Le labbra restano libere. */
+function beardAt(x0: number, y: number, z: number) {
+  const x = Math.abs(x0), cheek = lerp(0.101, 0.071, step(z, 0.012, 0.074));
+  const jaw = step(y, cheek + 0.006, cheek - 0.01) * step(z, -0.022, 0.006) * step(y, 0.004, 0.022);
+  const lips = 1 - step(Math.hypot(x / 0.0285, (y - MOUTH + 0.0008) / 0.0082), 1.02, 1.3);
+  const lip = step(y, 0.0835, 0.0795) * step(y, 0.066, 0.0695) * step(x, 0.029, 0.021) * step(z, 0.066, 0.08);
+  return clamp(Math.max(jaw * (1 - 0.35 * near(Math.hypot(x - 0.043, y - 0.08), 0.012)), lip) * (1 - lips), 0, 1);
+}
+/** Peli corti e singoli: triangolini che danno grana alla ricrescita invece di una tinta piatta. */
+function bristles(f: Field, o: P3, n: number, rnd: () => number, where: (p: P3) => number, long: [number, number], stand: number, tones: THREE.Color[]) {
+  const pos: number[] = [], col: number[] = [], nor: number[] = [];
+  for (let i = 0, tries = 0; i < n && tries < n * 9; tries++) {
+    const cy = rnd() * 2 - 1, a = rnd() * Math.PI * 2, r = Math.sqrt(1 - cy * cy), p = hit(f, o, [Math.sin(a) * r, cy, Math.cos(a) * r], 0.2);
+    if (rnd() > where(p)) continue;
+    i++;
+    const m = normal(f, p), c = tones[Math.floor(rnd() * tones.length)], L = lerp(long[0], long[1], rnd());
+    // verso naturale: in avanti sulla fronte, in giù sui lati e sulla nuca
+    const t = new THREE.Vector3((rnd() - 0.5) * 0.7, -0.75 + (rnd() - 0.5) * 0.4, p[2] > 0 && p[1] > 0.17 ? 0.8 : 0.1), N = new THREE.Vector3(...m);
+    t.addScaledVector(N, -t.dot(N)).normalize();
+    const d = t.clone().multiplyScalar(1 - stand).addScaledVector(N, stand).normalize().multiplyScalar(L), w = t.cross(N).multiplyScalar(0.00034), b = new THREE.Vector3(...p).addScaledVector(N, 0.0004);
+    // il lato visibile è quello che guarda fuori
+    for (const q of [b.clone().sub(w), b.clone().add(w), b.clone().add(d)]) { pos.push(q.x, q.y, q.z); col.push(c.r, c.g, c.b); nor.push(...m); }
+    const k = pos.length - 9, A = new THREE.Vector3(pos[k], pos[k + 1], pos[k + 2]), B = new THREE.Vector3(pos[k + 3], pos[k + 4], pos[k + 5]), C = new THREE.Vector3(pos[k + 6], pos[k + 7], pos[k + 8]);
+    if (B.clone().sub(A).cross(C.clone().sub(A)).dot(N) < 0) { pos.splice(k, 6, B.x, B.y, B.z, A.x, A.y, A.z); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+/** Berretta di maglia su misura: segue il cranio rasato e lascia liberi occhi e orecchie. */
+export function leoBeanie(s: Sculpt, color: number) {
+  const f = skull(false), main = tint(color), dark = tint(color).multiplyScalar(0.62);
+  s.add('cloth', calotte(f, BEANIE, 48, 16, (_p, n, _e, v) => ({ h: 0.0085 + 0.013 * step(n[1], 0.5, 1), c: main.clone().lerp(dark, v > 0.9 ? 0.5 : 0) })), 0);
+  // risvolto a coste
+  s.add('cloth', outward(grid(72, 5, (i, j) => {
+    const th = (i / 72) * Math.PI * 2 - Math.PI, y = level(BEANIE, th) + lerp(0.031, -0.002, j / 5), p = hit(f, [0, y, -0.012], [Math.sin(th), 0, Math.cos(th)], 0.2), n = normal(f, p), h = j % 5 ? 0.0135 + (i % 2) * 0.0012 : j ? 0.002 : 0.008;
+    return { p: [p[0] + n[0] * h, p[1], p[2] + n[2] * h] as P3, c: main.clone().lerp(dark, i % 2 ? 0 : 0.45) };
+  }, [0, 0, 0]), [0, 0.16, -0.012]), 0);
+}
+
 type Piece = Parameters<Sculpt['add']>;
 let kept: Piece[] | null = null;
 /** Il volto è lo stesso con tutti i vestiti: si scolpisce una volta sola. */
@@ -147,20 +218,29 @@ function face(s: Sculpt, o: Outfit) {
 function carve(s: { add: (...a: Piece) => void }, o: Outfit) {
   const solid = skull(false), open = skull(true), rnd = rng(27);
   const front = (x: number, y: number): P3 => hit(solid, [x, y, 0], [0, 0, 1], 0.17);
-  const skin = tint(o.skin), beard = tint(0x5a4a42), blood = tint(0xb0523c), dark = tint(0x4a2618), brow = tint(o.hair), lip = tint(0x96543f);
+  const skin = tint(o.skin), beard = tint(0x3b2f2a), blood = tint(0xb0523c), dark = tint(0x4a2618), brow = tint(o.hair), lip = tint(0x96543f);
   /** Carnagione: guance e naso più caldi, ombra di barba rasata, incavi più scuri. */
   const flesh = (p: P3, n: P3) => {
     const [x0, y, z] = p, x = Math.abs(x0);
     const warm = 0.2 * near(Math.hypot(x - 0.043, y - 0.098), 0.02) + 0.34 * near(Math.hypot(x, y - 0.096, z - 0.115), 0.017);
-    const jaw = step(y, 0.094, 0.07) * step(z, -0.03, 0.02) * (1 - 0.85 * near(Math.hypot(x / 1.7, y - MOUTH), 0.0105));
-    const mous = near(Math.hypot(x * 0.55, (y - 0.0765) * 1.5), 0.0125) * step(z, 0.07, 0.085);
+    const stubble = beardAt(x0, y, z);
     const socket = near(Math.hypot((x - 0.031) * 0.75, y - 0.128), 0.0145) * step(z, 0.03, 0.06);
-    _c.copy(skin).lerp(blood, warm).lerp(beard, clamp(jaw * 0.36 + mous * 0.3, 0, 0.42)).lerp(dark, socket * 0.3);
-    // fronte e cranio appena più chiari: pelle nuda, tesa
-    return _c.multiplyScalar(hollow(solid, p, n, 0.012) * (1 + 0.07 * step(y, 0.16, 0.2)) * (0.97 + rnd() * 0.06));
+    _c.copy(skin).lerp(blood, warm).lerp(beard, stubble * (0.52 + rnd() * 0.12)).lerp(dark, socket * 0.3);
+    return _c.multiplyScalar(hollow(solid, p, n, 0.012) * (0.97 + rnd() * 0.06));
   };
   const th = spread(-180, [-60, 9], [-30, 11], [30, 32], [60, 11], [180, 9]), ph = spread(0, [55, 6], [74, 7], [138, 36], [160, 5], [172, 1]);
   s.add('skin', outward(wrap(open, [0, 0.125, 0], th, ph, 0.2, flesh), [0, 0.125, 0]), 0);
+
+  // rasatura a macchinetta: ombra grigio-bruna opaca con un'attaccatura riconoscibile, più rada su tempie e nuca
+  const shade = tint(0x40352f), grey = tint(0x6a5f58);
+  s.add('cloth', calotte(solid, HAIRLINE, 84, 26, (p, n, edge) => {
+    const k = step(edge + (rnd() - 0.5) * 0.005, 0.0005, 0.0125), side = step(p[1], 0.215, 0.13);
+    const c = shade.clone().lerp(grey, 0.2 + 0.3 * side + rnd() * 0.22).lerp(skin, 0.17 + 0.2 * side);
+    return { h: lerp(-0.0006, 0.0008, k), c: flesh(p, n).clone().lerp(c, k) };
+  }), 0);
+  const onScalp = (p: P3) => { const d = p[1] - level(HAIRLINE, Math.atan2(p[0], p[2] - CROWN[2])); return step(d, -0.002, 0.013); };
+  s.add('cloth', bristles(solid, CROWN, 3600, rnd, onScalp, [0.0026, 0.0042], 0.46, [tint(0x1f1815), tint(0x2f2621), tint(0x574b44), tint(0x85776d)]), 0);
+  s.add('cloth', bristles(solid, [0, 0.066, 0.02], 2200, rnd, (p) => beardAt(p[0], p[1], p[2]) * 0.95, [0.0012, 0.0021], 0.36, [tint(0x2a201a), tint(0x40322a), tint(0x64544a)]), 0);
 
   for (const g of [-1, 1]) {
     const cx = EYE[0] * g, W = 0.0143;
@@ -285,7 +365,8 @@ function sleeve(s: Sculpt, prof: [number, number][], bands: [number, number][]) 
   }
 }
 
-function hand(s: Sculpt, o: Outfit, g: number) {
+/** Mano nuda scolpita: `g` vale -1 per la destra e 1 per la sinistra. */
+export function hand(s: Sculpt, o: Outfit, g: number) {
   // palmo verso la coscia, pollice in avanti, dita socchiuse
   const cap = (r: number, L: number, x: number, y: number, z: number, a: number, b: number) => s.add('skin', new THREE.CapsuleGeometry(r, L, 2, 7), o.skin, { p: [x, y, z], r: [a, 0, b] });
   s.sph('skin', o.skin, 0.03, 0, -0.213, 0.001, [0.76, 1.2, 0.94], 10);

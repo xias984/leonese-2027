@@ -184,6 +184,29 @@ class Sfx {
     this.burst(0.28, 7000, 0.55 * v, 'highpass', 3600);
     for (let i = 0; i < 5; i++) { const f = 2300 + Math.random() * 3200; this.tone(f, f * 0.92, 0.12 + Math.random() * 0.15, 0.07 * v, 'triangle', 0.03 + Math.random() * 0.3); }
   }
+  /** Suoni delle scene filmate: frenata, cardiofrequenzimetro, calici, tappo, accordo tenuto. */
+  brake() { this.burst(1.1, 2600, 0.5, 'bandpass', 1500, 9); this.burst(1.1, 3400, 0.3, 'bandpass', 2100, 12); }
+  beep(v = 1) { this.tone(880, 880, 0.12, 0.1 * v, 'sine'); }
+  clink() { for (let i = 0; i < 5; i++) { const f = 2500 + Math.random() * 1900; this.tone(f, f * 0.995, 0.7 + Math.random() * 0.5, 0.05, 'sine', i * 0.09 + Math.random() * 0.05); } }
+  cork() { this.tone(260, 900, 0.07, 0.4, 'triangle'); this.burst(0.09, 1800, 0.5, 'bandpass', 700, 2); setTimeout(() => this.burst(0.9, 7000, 0.12, 'highpass', 5000), 90); }
+  pad(notes: number[], dur = 5, v = 1) {
+    const c = this.live;
+    if (!c) return;
+    const t = c.currentTime;
+    for (const f of notes)
+      for (const k of [0.997, 1.004]) {
+        const o = c.createOscillator(), g = c.createGain();
+        o.type = 'triangle';
+        o.frequency.value = f * k;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime((0.11 * v) / notes.length, t + dur * 0.3);
+        g.gain.linearRampToValueAtTime(0.0001, t + dur);
+        o.connect(g).connect(this.out);
+        o.start(t);
+        o.stop(t + dur + 0.05);
+        o.onended = () => { o.disconnect(); g.disconnect(); };
+      }
+  }
   horn() { for (const f of [392, 494]) this.tone(f, f, 0.4, 0.14, 'sawtooth'); }
   land(k: number) { this.burst(0.12 + k * 0.15, 500, 0.9 * k, 'lowpass', 80); this.tone(110, 38, 0.18, 0.6 * k, 'triangle'); }
   ring() { for (const d of [0, 0.42]) for (let i = 0; i < 4; i++) this.tone(i % 2 ? 1320 : 1047, i % 2 ? 1320 : 1047, 0.07, 0.12, 'triangle', d + i * 0.07); }

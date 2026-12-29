@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { cached, clamp, lerp, v3 } from './util';
-import { leoPart } from './leonardo';
+import { cached, clamp, fin, lerp, v3, type Sculpt } from './util';
+import { hand, leoBeanie, leoPart } from './leonardo';
 import { GUN_LEN, gunModel } from './models';
 import type { WeaponId } from './weapons';
 
@@ -12,7 +12,7 @@ export interface Outfit {
   trim: number;
   pants: number;
   boots: number;
-  head: 'capelli' | 'pelato' | 'rasato' | 'berretta' | 'cuffie' | 'cappuccio' | 'cappello' | 'coda' | 'visiera';
+  head: 'capelli' | 'rasato' | 'berretta' | 'cuffie' | 'cappuccio' | 'cappello' | 'coda' | 'visiera';
   headColor?: number;
   scarf?: number;
   band?: number;
@@ -31,16 +31,22 @@ export interface Outfit {
   tie?: number;
   bulk?: number;
   scale?: number;
-  /** Leonardo: testa pelata, volto scolpito e braccia incrociate da fermo. */
+  /** Leonardo: testa rasata, volto scolpito e braccia incrociate da fermo. */
   leo?: boolean;
   /** Maglia emo a righe con la toppa sul petto (solo Leonardo). */
   emo?: boolean;
+  /** Completo su misura: giacca, camicia bianca, cravatta (`tie`) e polsini. */
+  suit?: boolean;
+  /** Mani nude al posto dei guanti. */
+  bare?: boolean;
+  /** Pigiama: niente cintura e niente scarpe. */
+  gown?: boolean;
 }
 
 const base = { skin: 0xc08a66, hair: 0x1c1410, boots: 0x15120f };
 export const OUTFITS = {
   // il protagonista, dal disegno di Leonardo Sacchi: forma in leonardo.ts; `scarf` è il colore dello scollo
-  leonardo: { ...base, id: 'leo', leo: true, emo: true, top: 0x6b4423, trim: 0x8b1e1e, pants: 0x0a0a0a, boots: 0x0a0a0a, head: 'pelato', scarf: 0x8b1e1e } as Outfit,
+  leonardo: { ...base, id: 'leo', leo: true, emo: true, top: 0x6b4423, trim: 0x8b1e1e, pants: 0x0a0a0a, boots: 0x0a0a0a, head: 'rasato', scarf: 0x8b1e1e } as Outfit,
   // la Nova Leone: cappotti scuri e piumini con un filo di luce ambra
   socio: { ...base, id: 'ally', top: 0x2b2d34, trim: 0x44474f, pants: 0x1f2126, boots: 0xd8d4c8, head: 'berretta', headColor: 0xc9822a, puffer: true, led: 0xffa62e } as Outfit,
   socio2: { ...base, id: 'ally2', skin: 0x7d5238, top: 0xb98a3c, trim: 0x6a4d1e, pants: 0x25272c, boots: 0xe6e2d8, head: 'cuffie', headColor: 0x16181b, puffer: true, chain: true } as Outfit,
@@ -61,6 +67,30 @@ export const OUTFITS = {
   barone: { ...base, id: 'baron', skin: 0xb07a58, hair: 0x0c0a09, top: 0xd9d3c4, trim: 0xb58a35, pants: 0xcfc8b8, boots: 0x3a2412, head: 'capelli', scarf: 0xb58a35, shades: 0x35e4ff, chain: true, coat: true, bulk: 1.35, scale: 1.2 } as Outfit,
 };
 
+/** Giacca con risvolti, camicia, cravatta annodata, bottoni e fazzoletto nel taschino. */
+function suitTorso(s: Sculpt, o: Outfit, k: number) {
+  const F = 0.127 * k, cloth = (pts: [number, number][], c: number, z: number, thick = 0.008) => s.add('cloth', fin(pts, thick), c, { p: [0, 0.27, F + z], r: [-0.13, 0, 0] });
+  s.rbox('cloth', o.top, 0.365 * k, 0.34, 0.225 * k, 0, 0.14, 0, 0.09);
+  s.rbox('cloth', o.top, 0.425 * k, 0.31, 0.25 * k, 0, 0.365, 0, 0.11);
+  s.cyl('skin', o.skin, 0.055, 0.064, 0.13, 0, 0.57, -0.006, undefined, 16);
+  for (const x of [-1, 1]) {
+    s.sph('cloth', o.top, 0.08 * (0.4 + k * 0.6), x * 0.2 * k, 0.452, 0);
+    s.rbox('cloth', o.top, 0.16 * k, 0.07, 0.15 * k, x * 0.11 * k, 0.505, -0.012, 0.03, [0, 0, -x * 0.36]);
+    // colletto della camicia
+    s.box('cloth', 0xf1eee6, 0.052, 0.034, 0.012, x * 0.034, 0.531, 0.073 * k, [-0.5, x * 0.42, x * 0.5]);
+    s.cyl('cloth', 0xf1eee6, 0.066, 0.07, 0.03, 0, 0.527, -0.006, undefined, 18);
+  }
+  cloth([[-0.068, 0.262], [0.068, 0.262], [0.004, 0], [-0.004, 0]], 0xf1eee6, 0);
+  for (const x of [-1, 1] as const) cloth([[x * 0.004, -0.012], [x * 0.052, 0.25], [x * 0.1, 0.262], [x * 0.118, 0.172], [x * 0.09, 0.158], [x * 0.098, 0.138]], o.trim, 0.006, 0.01);
+  const tie = o.tie ?? 0x7c1c1c;
+  cloth([[-0.013, 0.206], [0.013, 0.206], [0.026, 0.05], [0, 0.018], [-0.026, 0.05]], tie, 0.009, 0.01);
+  cloth([[-0.02, 0.243], [0.02, 0.243], [0.012, 0.203], [-0.012, 0.203]], tie, 0.012, 0.016);
+  // bordo della giacca, bottoni, taschino
+  s.box('cloth', o.trim, 0.006, 0.29, 0.008, 0.012, 0.13, 0.114 * k);
+  for (const y of [0.225, 0.12]) s.cyl('gloss', 0x0b0b0c, 0.009, 0.009, 0.008, -0.012, y, 0.118 * k, [Math.PI / 2, 0, 0], 10);
+  s.box('cloth', 0xf1eee6, 0.044, 0.018, 0.012, 0.112 * k, 0.39, 0.12 * k, [-0.1, 0.25, 0.08]);
+}
+
 function part(o: Outfit, name: string): THREE.Group {
   const k = o.bulk ?? 1;
   return cached(`h:${o.id}:${name}`, (s) => {
@@ -68,8 +98,10 @@ function part(o: Outfit, name: string): THREE.Group {
     switch (name) {
       case 'pelvis':
         s.rbox('cloth', o.pants, 0.33 * k, 0.22, 0.22 * k, 0, 0, 0, 0.08);
+        if (o.gown) break;
         s.box('cloth', 0x17130f, 0.35 * k, 0.055, 0.235 * k, 0, 0.1, 0);
         s.box('metal', 0xa08a52, 0.06, 0.045, 0.01, 0, 0.1, 0.12 * k);
+        if (o.suit) s.rbox('cloth', o.top, 0.375 * k, 0.24, 0.245 * k, 0, 0.02, -0.004, 0.08);
         if (o.coat)
           for (const x of [-1, 1]) {
             s.box('cloth', o.top, 0.17 * k, 0.5, 0.03, x * 0.09 * k, -0.17, -0.135 * k, [0.1, 0, 0]);
@@ -78,16 +110,18 @@ function part(o: Outfit, name: string): THREE.Group {
         break;
       case 'thigh':
         s.cap('cloth', o.pants, 0.088 * (0.5 + k / 2), 0.29, 0, -0.21, 0);
-        if (o.bulk) s.rbox('cloth', o.trim, 0.17, 0.24, 0.08, 0, -0.2, 0.07, 0.03);
+        if (o.bulk && !o.suit) s.rbox('cloth', o.trim, 0.17, 0.24, 0.08, 0, -0.2, 0.07, 0.03);
         break;
       case 'shin':
         s.cap('cloth', o.pants, 0.07 * (0.5 + k / 2), 0.26, 0, -0.17, 0);
+        if (o.gown) break;
         s.cap('cloth', o.boots, 0.076, 0.13, 0, -0.3, 0);
         s.rbox('cloth', o.boots, 0.115, 0.1, 0.28, 0, -0.41, 0.055, 0.04);
         s.box('cloth', 0x090807, 0.12, 0.03, 0.29, 0, -0.455, 0.055);
-        s.box('cloth', 0xe8e4da, 0.118, 0.018, 0.285, 0, -0.44, 0.056);
+        if (!o.suit) s.box('cloth', 0xe8e4da, 0.118, 0.018, 0.285, 0, -0.44, 0.056);
         break;
       case 'torso': {
+        if (o.suit) { suitTorso(s, o, k); break; }
         s.rbox('cloth', o.top, 0.35 * k, 0.32, 0.22 * k, 0, 0.17, 0, 0.09);
         s.rbox('cloth', o.top, 0.42 * k, 0.3, 0.26 * k, 0, 0.38, 0, 0.11);
         s.cyl('skin', o.skin, 0.058, 0.068, 0.13, 0, 0.57, 0);
@@ -130,10 +164,18 @@ function part(o: Outfit, name: string): THREE.Group {
           if (o.id === 'baron' || o.beard) s.rbox('cloth', o.hair, 0.128, 0.065, 0.12, 0, 0.032, 0.028, 0.03);
         }
         if (o.mask !== undefined) s.sph('cloth', o.mask, 0.12, 0, 0.075, 0.012, [0.88, 0.72, 1], 14);
-        // sotto cuffie e berretta Leonardo resta pelato
+        // la rasatura di Leonardo è già scolpita con il volto: cuffie e berretta si appoggiano lì sopra
         const under = (r: number, y: number, z: number, k: [number, number, number], seg: number) => { if (!o.leo) s.sph('cloth', o.hair, r, 0, y, z, k, seg); };
-        if (o.head === 'pelato') {
-          // niente capelli
+        if (o.leo && o.head === 'rasato') {
+          // niente da aggiungere
+        } else if (o.leo && o.head === 'berretta') {
+          leoBeanie(s, o.headColor!);
+        } else if (o.leo && o.head === 'cuffie') {
+          s.add('gloss', new THREE.TorusGeometry(0.1, 0.0085, 8, 28, Math.PI), o.headColor!, { p: [0, 0.132, -0.008], s: [0.96, 1.2, 1.5] });
+          for (const x of [-1, 1]) {
+            s.cyl('gloss', o.headColor!, 0.037, 0.034, 0.024, x * 0.1, 0.121, -0.008, [0, 0, x * -Math.PI / 2], 20);
+            s.cyl('cloth', 0x121315, 0.035, 0.035, 0.018, x * 0.083, 0.121, -0.008, [0, 0, Math.PI / 2], 20);
+          }
         } else if (o.head === 'capelli') {
           s.sph('cloth', o.hair, 0.12, 0, 0.165, -0.018, [0.92, 0.95, 1.02], 16);
           s.sph('cloth', o.hair, 0.09, 0.02, 0.232, 0.035, [1.05, 0.5, 0.95], 12);
@@ -177,15 +219,40 @@ function part(o: Outfit, name: string): THREE.Group {
       case 'upper':
         s.cap('cloth', o.top, 0.057 * (0.4 + k * 0.6), 0.2, 0, -0.13, 0);
         if (o.band) s.cyl('cloth', o.band, 0.063, 0.063, 0.075, 0, -0.13, 0);
-        if (o.bulk) s.rbox('cloth', o.trim, 0.17, 0.15, 0.19, 0, -0.03, 0, 0.05);
+        if (o.bulk && !o.suit) s.rbox('cloth', o.trim, 0.17, 0.15, 0.19, 0, -0.03, 0, 0.05);
         break;
       case 'lower':
+      case 'lower2':
+        if (o.suit || o.bare) {
+          s.cap('cloth', o.top, 0.05 * (0.4 + k * 0.6), 0.1, 0, -0.07, 0);
+          s.cyl('cloth', o.top, 0.05 * (0.4 + k * 0.6), 0.044, 0.09, 0, -0.145, 0, undefined, 14);
+          s.cyl('cloth', o.suit ? 0xf1eee6 : o.trim, 0.0395, 0.0385, 0.03, 0, -0.196, 0, undefined, 14);
+          hand(s, o, name === 'lower' ? -1 : 1);
+          break;
+        }
         s.cap('cloth', o.top, 0.053 * (0.4 + k * 0.6), 0.17, 0, -0.11, 0);
         s.cyl('cloth', o.trim, 0.056, 0.056, 0.05, 0, -0.2, 0);
         s.rbox('cloth', 0x151312, 0.07, 0.1, 0.085, 0, -0.27, 0.01, 0.03);
         break;
     }
   });
+}
+
+const CRYSTAL = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, roughness: 0.04, metalness: 0.2, depthWrite: false });
+const BOWL = new THREE.LatheGeometry([[0.006, 0], [0.018, 0.022], [0.026, 0.06], [0.027, 0.1], [0.024, 0.145]].map(([x, y]) => new THREE.Vector2(x, y)), 16);
+CRYSTAL.userData.shared = BOWL.userData.shared = true;
+/** Calice di champagne: gambo impugnato all'origine, coppa in alto. */
+export function fluteModel() {
+  const g = cached('flute', (s) => {
+    s.cyl('gloss', 0xe9eef2, 0.027, 0.029, 0.005, 0, -0.085, 0, undefined, 18);
+    s.cyl('gloss', 0xe9eef2, 0.0035, 0.0045, 0.105, 0, -0.032, 0, undefined, 8);
+    s.cyl('glow', 0xf2c04a, 0.0245, 0.012, 0.075, 0, 0.062, 0, undefined, 16, 0.75);
+    s.cyl('glow', 0xfff3cf, 0.0245, 0.0245, 0.004, 0, 0.1, 0, undefined, 16, 0.95);
+  });
+  const m = new THREE.Mesh(BOWL, CRYSTAL);
+  m.position.y = 0.018;
+  g.add(m);
+  return g;
 }
 
 const DOWN = v3(0, -1, 0);
@@ -200,6 +267,12 @@ export interface Motion {
   float?: boolean;
   /** Metri già percorsi in caduta; velocità di svolta per inclinare il busto. */
   drop?: number; turn?: number;
+  /** Per le scene filmate: mani in un punto preciso (rispetto al busto), gambe bloccate [coscia, ginocchio]×2, testa girata o china. */
+  l?: THREE.Vector3; r?: THREE.Vector3;
+  legs?: [number, number, number, number];
+  gaze?: number; bow?: number;
+  /** Calice nella mano destra; niente braccia incrociate. */
+  glass?: boolean; still?: boolean;
 }
 
 /** Manichino articolato con cinematica inversa delle braccia sull'arma. Fronte = +Z. */
@@ -244,6 +317,12 @@ export class Human {
   private rest = 0;
   private fold = 0;
   private cell: THREE.Group | null = null;
+  private flute: THREE.Group | null = null;
+  /** Mani guidate dalla regia: [destra, sinistra], peso e posizione. */
+  private grip = [0, 0];
+  private gripAt = [v3(), v3()];
+  private gaze = 0;
+  private bow = 0;
   private casts = true;
 
   constructor(public o: Outfit, gun?: WeaponId | 'rpg') {
@@ -267,7 +346,7 @@ export class Human {
     this.head.add(part(o, 'head'));
     this.torso.add(this.head);
     for (const x of [-1, 1]) {
-      const u = part(o, 'upper'), l = part(o, o.leo && o.emo && !o.puffer && x > 0 ? 'lower2' : 'lower');
+      const u = part(o, 'upper'), l = part(o, ((o.leo && o.emo && !o.puffer) || o.suit || o.bare) && x > 0 ? 'lower2' : 'lower');
       l.position.y = -A;
       u.add(l);
       const s = v3(x * 0.222 * k, 0.45, 0);
@@ -370,9 +449,11 @@ export class Human {
     this.panic = to(this.panic, opt.panic, 8);
     this.land = to(this.land, 0, 6.5);
     this.recoil = to(this.recoil, 0, 13);
+    this.gaze = to(this.gaze, opt.gaze, 4);
+    this.bow = to(this.bow, opt.bow, 4);
     if (this.o.leo) {
       // solo da fermo e a mani libere: ogni altra azione le scioglie subito
-      const calm = Math.hypot(fwd, side) < 0.25 && !(this.armed && !opt.holster) && !opt.aiming && !opt.crouch && !opt.air && !opt.swim && !opt.float && !opt.seat && !opt.climb && !opt.phone && !opt.talk && !opt.panic;
+      const calm = Math.hypot(fwd, side) < 0.25 && !(this.armed && !opt.holster) && !opt.aiming && !opt.crouch && !opt.air && !opt.swim && !opt.float && !opt.seat && !opt.climb && !opt.phone && !opt.talk && !opt.panic && !opt.still && !opt.l && !opt.r;
       this.rest = calm ? this.rest + dt : 0;
       this.fold = to(this.fold, this.rest > 0.7, calm ? 4.5 : 15);
       if (!calm && this.fold < 0.004) this.fold = 0;
@@ -411,6 +492,7 @@ export class Human {
       kn = lerp(kn + bend * 1.7, 1.4, this.seat);
       l.t.rotation.set(th * (1 - Math.abs(this.sd) * 0.4 * ground), 0, -this.sd * Math.sin(p) * 0.3 * ground + (sg * 0.05 - w) * idle * ground);
       l.s.rotation.x = kn;
+      if (opt.legs) { l.t.rotation.set(opt.legs[i * 2], 0, sg * 0.04); l.s.rotation.x = opt.legs[i * 2 + 1]; }
     });
     this.pelvis.position.x = w * 0.45;
     const bob = lerp(Math.sin(ph) * 0.006, Math.abs(Math.sin(ph)) * 0.05 * (0.4 + run), go) * ground;
@@ -422,7 +504,7 @@ export class Human {
     // sguardo che vaga, cenni del capo quando parla
     this.lookX = to(this.lookX, idle * (1 - this.talk) * Math.sin(this.still * 0.37) * Math.sin(this.still * 0.23) * 0.5, 3);
     const nod = Math.sin(this.still * 7.3) * 0.05 + Math.sin(this.still * 3.1) * 0.05;
-    this.head.rotation.set(lerp(-run * 0.15, -pitch * 0.25, this.aim) + nod * this.talk - this.climb * 0.3 - fl * go * 0.75 + this.fold * 0.06, (this.lookX + Math.sin(this.still * 2.2) * 0.08 * this.talk) * (1 - this.aim) - this.aim * 0.1, Math.sin(this.still * 1.7) * 0.05 * this.talk + this.call * 0.1);
+    this.head.rotation.set(lerp(-run * 0.15, -pitch * 0.25, this.aim) + nod * this.talk - this.climb * 0.3 - fl * go * 0.75 + this.fold * 0.06 + this.bow, (this.lookX + Math.sin(this.still * 2.2) * 0.08 * this.talk) * (1 - this.aim) - this.aim * 0.1 + this.gaze, Math.sin(this.still * 1.7) * 0.05 * this.talk + this.call * 0.1);
     // arma: in mano o riposta sotto la giacca
     const g = this.gunMount, a = this.aim, h = this.hold * (1 - this.climb) * (1 - this.seat), rc = this.recoil;
     if (this.armed) {
@@ -450,17 +532,24 @@ export class Human {
       }
       mix(sg * (0.42 + Math.sin(this.still * 9 + i) * 0.05), 0.5 + Math.sin(this.still * 12 + i * 2) * 0.12, 0.1, Math.max(this.long, this.air * 0.35 * (1 - h)));
       mix(sg * 0.16, 0.78 + Math.sin(this.still * 7 + i * Math.PI) * 0.17, 0.3, this.climb);
-      mix(sg * 0.15, 0.14, 0.36, this.seat);
+      mix(sg * 0.15, 0.14, 0.36, this.seat * (1 - tk * 0.85));
       if (fl > 0.01) {
         // stile libero: presa davanti, spinta sotto il corpo, recupero fuori dall'acqua; da fermi le mani remano piano
         const a = ph + i * Math.PI, sn = Math.sin(a), row = this.still * 2.6 + i;
         mix(sg * lerp(0.42 + Math.sin(row) * 0.1, 0.2 + Math.max(0, -sn) * 0.16, go), lerp(0.32, 0.46 + Math.cos(a) * 0.46, go), lerp(0.2 + Math.cos(row) * 0.08, 0.04 + sn * (sn > 0 ? 0.4 : 0.32), go), fl);
       }
       if (!i) mix(-0.15, 0.66, 0.07, this.call);
+      const at = i ? opt.l : opt.r;
+      if (at) { if (this.grip[i] < 0.01) this.gripAt[i].copy(at); else this.gripAt[i].lerp(at, 1 - Math.exp(-5 * dt)); }
+      this.grip[i] = to(this.grip[i], !!at, 7);
+      if (this.grip[i] > 0.004) mix(this.gripAt[i].x, this.gripAt[i].y, this.gripAt[i].z, this.grip[i]);
+      if (!i && this.flute) this.flute.position.set(t.x + 0.024, t.y + 0.012, t.z + 0.03);
       // un braccio parte prima dell'altro, così le mani non si attraversano
       const cr = this.fold && smooth(this.fold, i ? 0.12 : 0, i ? 1 : 0.8);
       this.reach(i, this.cross(i, t, cr), cr);
     }
+    if (opt.glass && !this.flute) this.torso.add((this.flute = fluteModel()));
+    if (this.flute) this.flute.visible = !!opt.glass;
     if (opt.phone && !this.cell) {
       this.cell = cached('cell', (s) => { s.rbox('gloss', 0x0b0c0e, 0.018, 0.15, 0.075, 0, 0, 0, 0.008); s.box('glow', 0x9fd8ff, 0.004, 0.13, 0.062, 0.01, 0, 0, undefined, 0.9); });
       this.cell.position.set(-0.13, 0.71, 0.05);

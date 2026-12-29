@@ -116,6 +116,7 @@ export class UI {
         <div id="relock" hidden>Clicca per riprendere il controllo del mouse</div>
       </div>
       <div id="cine" data-act="avanti" hidden><div class="bar"></div><div class="card"></div><div class="bar"><span class="donly">Spazio o click: avanti</span><span class="donly">Esc: salta la scena</span><button class="tonly" data-act="salta">Salta la scena</button><button class="tonly go" data-act="avanti">Avanti</button></div></div>
+      <div id="nero"></div>
       <div id="talk" data-act="avanti" hidden><div class="bar"></div>
         <div class="box"><img id="tface" alt=""><div><b id="tname"></b><p id="ttext"></p></div></div>
         <div class="bar"><span class="donly">Click o Spazio: avanti · Esc: salta</span><button class="tonly" data-act="salta">Salta</button><i id="tdots"></i><button class="tonly go" data-act="avanti">Avanti</button></div></div>
@@ -394,13 +395,13 @@ export class UI {
     this.overlay = '';
     this.menuPage = () => this.menu();
     this.hud(false);
-    const next = [0, 1, 2, 3, 4].find((n) => !save.d.done.includes(n));
+    const next = MISSIONS.findIndex((_, n) => !save.d.done.includes(n));
     const started = save.d.done.length > 0, res = save.d.resume;
     this.set(`
       <div class="home">
         <h1>Leonese <b>War</b></h1>
         <nav>
-          ${res ? `<button data-act="continua">Continua <small>${MISSIONS[res.n].title}, dal checkpoint</small></button>` : started && next !== undefined ? `<button data-act="missione" data-v="${next}">Continua <small>Missione ${next + 1}: ${MISSIONS[next].title}</small></button>` : ''}
+          ${res ? `<button data-act="continua">Continua <small>${MISSIONS[res.n].title}, dal checkpoint</small></button>` : started && next >= 0 ? `<button data-act="missione" data-v="${next}">Continua <small>Missione ${next + 1}: ${MISSIONS[next].title}</small></button>` : ''}
           <button data-act="nuova?">Nuova Campagna</button>
           <button data-act="missioni">Selezione Missione</button>
           <button data-act="aperto">Mondo Aperto ${save.d.open ? '<small>Leonese è tua</small>' : ''}</button>
@@ -538,8 +539,10 @@ export class UI {
     let h = 'Missione completata', p = '', b = '';
     if (s.type === 'mission') {
       p = MISSIONS[s.n].title;
-      if (s.n < 4) b = `<button class="go" data-act="missione" data-v="${s.n + 1}">Missione ${s.n + 2}: ${MISSIONS[s.n + 1].title}</button>`;
-      else { h = 'Leonese è tua'; p = 'Il Mondo Aperto è sbloccato. Da qui comincia la conquista del pianeta.'; b = '<button class="go" data-act="aperto">Entra nel Mondo Aperto</button><button data-act="mappa">Mappa Mondo</button>'; }
+      const world = '<button data-act="aperto">Mondo Aperto</button><button data-act="mappa">Mappa Mondo</button>';
+      if (s.n < MISSIONS.length - 1) b = `<button class="go" data-act="missione" data-v="${s.n + 1}">Missione ${s.n + 2}: ${MISSIONS[s.n + 1].title}</button>`;
+      if (s.n === 4) { h = 'Leonese è tua'; p = 'Il Mondo Aperto è sbloccato: da qui comincia la conquista del pianeta. Ma gli ultimi fedelissimi di Ferro non hanno finito.'; b += world; }
+      if (s.n === MISSIONS.length - 1) { h = 'A Zio Tano'; p = '«Un bullo fa paura. Un boss protegge la sua gente.» Nel Mondo Aperto si torna al 2027, prima di quella notte: la strada verso il 2033 è ancora tutta da conquistare.'; b = world.replace('<button', '<button class="go"'); }
     } else if (s.type === 'conquest') {
       const t = progress(), k = progress(s.c.continent);
       h = `${s.c.name} conquistato`;
@@ -668,7 +671,18 @@ export class UI {
   }
 
   // ---------- HUD ----------
+  /** Schermo nero sopra il gioco e sotto i dialoghi, con un testo al centro. `cut`: stacco netto invece della dissolvenza. */
+  black(on: boolean, html = '', cut = false) {
+    const e = this.el('nero');
+    e.className = (on ? 'on' : '') + (cut ? ' cut' : '');
+    if (on) e.innerHTML = html;
+  }
+  /** Nasconde il riquadro del dialogo quando nessuno parla; con `all` anche i pulsanti in basso. */
+  hush(on: boolean, all = false) {
+    $('#talk').className = on ? (all ? 'muto solo' : 'muto') : '';
+  }
   talking(on: boolean) {
+    if (!on) this.hush(false);
     $('#talk').hidden = !on;
     this.hudEl.classList.toggle('away', on);
   }
@@ -679,7 +693,7 @@ export class UI {
     // il testo intero occupa subito il suo spazio: la riga non salta mentre si scrive
     $('#ttext').innerHTML = '<span></span><s></s>';
     $('#ttext s').textContent = text;
-    $('#tdots').textContent = `${i + 1} / ${n}`;
+    $('#tdots').textContent = n ? `${i + 1} / ${n}` : '';
   }
   talkText(n: number) {
     const a = $('#ttext span'), b = $('#ttext s'), t = a.textContent! + b.textContent!;

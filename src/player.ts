@@ -925,6 +925,11 @@ export class Player extends Actor {
     }
     if (this.mag <= 0) this.reload();
   }
+  /** Torcia e fari spenti: durante un film non devono illuminare il set. */
+  dim() {
+    this.torch = false;
+    this.spot.intensity = 0;
+  }
   /** Mostra gli interni dell'auto indicata e rimette a posto quella di prima. */
   peek(c: Car | null) {
     if (this.seen === c) return;

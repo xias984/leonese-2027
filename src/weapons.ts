@@ -33,7 +33,7 @@ export const WEAPONS: WeaponDef[] = [
 export const W = Object.fromEntries(WEAPONS.map((w) => [w.id, w])) as Record<WeaponId, WeaponDef>;
 
 export type Quality = 'alta' | 'media' | 'bassa';
-export type Diff = 'facile' | 'normale' | 'difficile';
+export type Diff = 'facile' | 'normale' | 'difficile' | 'incubo';
 export interface Msg { who: string; text: string; new?: boolean }
 interface SaveData {
   money: number;

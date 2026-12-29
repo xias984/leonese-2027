@@ -9,6 +9,7 @@ import { dist2D, pick, rand, v3 } from './util';
 import { save } from './weapons';
 import { rules } from './rules';
 import { sfx } from './audio';
+import { Film } from './finale';
 
 export type { Script } from './tasks';
 export interface Mission {
@@ -469,7 +470,92 @@ const m5: Mission = {
   },
 };
 
-export const MISSIONS = [m1, m2, m3, m4, m5];
+/** Banchina del Porto: dove si ferma l'auto, dove si ripara Zio Tano e dove finisce la missione. */
+const QUAY = v3(-12, 0, 117), COVER = v3(-20, 0, 122);
+const m6: Mission = {
+  title: 'Il prezzo della corona', short: 'Zio Tano vuole chiudere la guerra senza altri spari: accompagnalo al porto.', map: 'citta', env: 'porto', reward: 15000,
+  *run(g, cp) {
+    const s = [[P.x, P.z, 0], [-17, 119, Math.PI / 2], [-17, 119, Math.PI / 2], [-20, 118.6, 0]][cp];
+    g.player.reset(s[0], s[1], s[2]);
+    const end = () => g.film(new Film(g, v3(-20, 0, 117), () => g.victory(m6.reward)));
+    if (cp > 2) { end(); yield; return; }
+    if (cp < 1) {
+      g.traffic = 4;
+      g.crowd = 3;
+      const car = g.car('berlina', -30, -5.75, -Math.PI / 2, 0x2c4434);
+      car.name = 'Berlina di Zio Tano';
+      car.hp = car.maxHp = 520;
+      yield* talk(g, P, 0, ['tano', 'nico'], [
+        ['tano', 'Tre giorni senza uno sparo. Quasi quasi mi annoio, ragazzo.', 'alto'],
+        ['nico', 'Capo, gli ultimi uomini di Ferro si arrendono! Consegnano le armi stasera, giù al porto.'],
+        ['leo', 'Quelli non consegnano nemmeno la spazzatura. Puzza di trappola.'],
+        ['tano', 'Forse. Ma se c\'è una possibilità di chiuderla senza altra gente all\'ospedale, un boss ci va.'],
+        ['leo', 'Allora vado io. Tu resti qui, al caldo.'],
+        ['tano', 'E chi ti dice come si parla agli uomini di mare? Guida, va\'. E piano, che ho una certa età.'],
+      ], true);
+      yield* must(g, steal(g, car, 'Sali sulla berlina con Zio Tano'), 'L\'auto di Zio Tano è distrutta');
+      const chat: [number, string, string][] = [
+        [7.4, 'Zio Tano', 'La mappa del 1996 ce l\'ho sempre in tasca. Finita questa storia, partiamo. Prima tappa: Palermo.'],
+        [13.2, 'Leonardo', 'Zio, se qualcosa va storto ti metti al riparo. Non fare l\'eroe.'],
+        [18.9, 'Zio Tano', 'L\'eroe? Io faccio lo zio. È un lavoro molto più faticoso.'],
+        [25, 'Zio Tano', 'Sai che questa macchina ha più anni di te? E non si è mai lamentata. Tu invece…'],
+      ];
+      for (const [t, who, text] of chat) g.later(t, () => { if (g.mode === 'play' && g.player.car === car) g.ui.say(who, text, 5.5); });
+      yield* must(g, deliver(g, car, QUAY, 'Porta Zio Tano alla Banchina del Porto'), 'L\'auto di Zio Tano è distrutta');
+      g.traffic = g.crowd = 0;
+      if (g.player.car) g.player.exitCar(true);
+      yield* talk(g, v3(-17, 0, 119), Math.PI / 2, ['tano'], [
+        ['tano', 'Non c\'è nessuno. Nemmeno i gabbiani.', 'largo'],
+        ['leo', 'Dietro di me, Zio. Subito.'],
+        ['tano', 'Avevi ragione tu, ragazzo. È una trappola.'],
+      ]);
+      g.player.pos.set(-17, 0, 119);
+    }
+    g.traffic = g.crowd = 0;
+    // Zio Tano resta accovacciato dietro le casse
+    const tano = g.npc('tano', COVER.x, COVER.z, Math.PI / 2, { crouch: true });
+    for (const [x, z] of [[1.35, -0.55], [1.4, 0.35], [0.5, -1.3]]) g.prop('cassa', COVER.x + x, COVER.z + z, 0.28).rotation.y = x;
+    g.prop('cassa', COVER.x + 1.38, COVER.z - 0.1, 0.84).rotation.y = 0.2;
+    if (cp < 2) {
+      g.checkpoint = 1;
+      supplies(g, -24, 119);
+      g.ui.banner('Imboscata!');
+      sfx.impact();
+      g.squad(['scagnozzo', 'scagnozzo', 'rapido', 'scagnozzo', 'rapido', 'scagnozzo'], 12, 117, 9, true, 'p1');
+      g.ui.say('Zio Tano', 'Alle casse, ragazzo! Arrivano dallo Scalo Merci!', 5);
+      yield* clear(g, 'p1', 'Respingi l\'imboscata');
+      g.ui.say('Leonardo', 'Nico! Siamo alla banchina, porta i ragazzi! Io non mi muovo da qui.', 5);
+      supplies(g, -14, 121);
+      yield* hold(g, v3(-18, 0, 119), 17, 45, 'Proteggi Zio Tano finché arrivano i ragazzi', mix(5, 'scagnozzo', 'rapido', 'scagnozzo'), 'p2', 11, 9);
+      g.allies(4);
+      g.ui.say('Nico', 'Capo, ci siamo! Facciamoli sparire!', 4);
+      yield* clear(g, 'p2', 'Caccia gli ultimi assalitori');
+    }
+    g.checkpoint = 2;
+    refill(g, 4);
+    supplies(g, -24, 119);
+    supplies(g, -8, 120);
+    const t = g.struct('blindato', 29, 0, 116.5, -Math.PI / 2, 'p3');
+    g.squad(['gorilla', 'scagnozzo', 'rapido', 'gorilla', 'scagnozzo'], 20, 117, 8, true, 'p3');
+    g.ui.banner('Furgone corazzato!');
+    sfx.impact();
+    g.ui.boss(t);
+    g.ui.say('Zio Tano', 'Ragazzo, quello è l\'ultimo giocattolo di Ferro. Rompiglielo!', 5);
+    yield* clear(g, 'p3', 'Distruggi il furgone corazzato e i suoi uomini', t.pos);
+    g.ui.boss(null);
+    t.release();
+    yield* wait(g, 2);
+    g.ui.say('Leonardo', 'È finita. Nico, controlla la strada. Io porto lo Zio a casa.', 5);
+    yield* wait(g, 3);
+    yield* reach(g, COVER, 3.4, 'Torna da Zio Tano');
+    g.checkpoint = 3;
+    g.unprop(tano);
+    end();
+    yield;
+  },
+};
+
+export const MISSIONS = [m1, m2, m3, m4, m5, m6];
 
 /** Le gang che comandano nel resto del mondo. */
 export const RIVALS: Record<string, string> = { Europa: 'Kroma', Africa: 'Duna X', Asia: 'Kage.exe', 'Nord America': 'Ghostline', 'Sud America': 'Selva', Oceania: 'Deriva' };

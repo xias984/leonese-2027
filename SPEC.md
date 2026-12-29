@@ -5,11 +5,11 @@ Costruisci un gioco 3D WebGL completo, giocabile e pronto per GitHub Pages (`bas
 ## Concept & Stile
 - **Titolo:** Leonese War (la città nel gioco si chiama Leonese)
 - **Stile grafico:** Azione 3D in terza persona con look urbano crudo ispirato a **GTA IV** (cielo coperto/tramonto ambrato o notte da blackout, asfalto, cemento, nebbia atmosferica, lampioni, personaggi e veicoli 3D procedurali curati — zero asset esterni rotti).
-- **Protagonista:** Leonardo, boss della Nova Leone, la gang di Leonese (posizionato nel Mediterraneo). Controllo in terza persona con telecamera alle spalle, WASD movimento, Shift corsa, Spazio salto, Click sinistro sparo, Click destro mira, F torcia tattica.
+- **Protagonista:** Leonardo Sacchi, boss della Nova Leone, la gang di Leonese (posizionato nel Mediterraneo). Capelli rasati a macchinetta con ricrescita visibile e attaccatura riconoscibile, barba corta. Controllo in terza persona con telecamera alle spalle, WASD movimento, Shift corsa, Spazio salto, Click sinistro sparo, Click destro mira, F torcia tattica.
 - **Tono:** Azione e guerra cinematografica, adrenalinico, con linguaggio scurrile da strada in stile GTA (parolacce e insulti, mai contenuti sessuali né insulti razzisti o discriminatori). **NESSUN sistema di stelle della polizia.**
 
 ## Flusso Campagna (Giocabile dall'inizio alla fine)
-1. **Menu Principale ("Leonese War"):** Nuova Campagna (lancia la Scena Introduttiva -> Missione 1), Selezione Missione (accesso diretto a tutte e 5 le missioni + Mondo Aperto per test immediato), Guida Comandi.
+1. **Menu Principale ("Leonese War"):** Nuova Campagna (lancia la Scena Introduttiva -> Missione 1), Selezione Missione (accesso diretto a tutte e 6 le missioni + Mondo Aperto per test immediato), Guida Comandi.
 2. **Scena Introduttiva Cinematografica (prima della Missione 1):**
    - Telecamera 3D lenta sui tetti e sulle strade di Leonese con bande nere da film (2.39:1) e monologo di Leonardo in 4 passaggi temporali esatti (Spazio/Click per avanzare o saltare):
      1. **1996:** Nato nel 1996, fin da bambino il suo sogno era conquistare tutto il pianeta.
@@ -21,6 +21,7 @@ Costruisci un gioco 3D WebGL completo, giocabile e pronto per GitHub Pages (`bas
 5. **Missione 3 — Volo in elicottero:** Elicottero 3D pilotabile sopra Leonese (WASD volo, Q/E quota, Mouse mira + Click razzi/mitragliatrice, rotore che gira), distruggere gli obiettivi nemici e atterrare sull'eliporto.
 6. **Missione 4 — Il Boss della Piscina:** Arena attorno a una grande piscina con **gli animali più pericolosi del mondo** (modelli 3D procedurali con comportamenti AI distinti: grande squalo bianco che pattuglia l'acqua, coccodrillo marino che attacca dal bordo, cobra reale, pantera nera) più il Boss dell'arena con barra della vita dedicata.
 7. **Missione 5 — La Presa Finale (Sblocco Mondo Aperto):** Assalto finale alla roccaforte di Leonese con la banda alleata; sconfitto Ferro, capo degli Zero9, si conquista Leonese e si sblocca il Mondo Aperto.
+8. **Missione 6 — Il prezzo della corona:** Zio Tano vuole chiudere la guerra senza altri spari e Leonardo lo accompagna al porto. È un'imboscata degli ultimi fedelissimi di Ferro: difesa della banchina, furgone corazzato, poi il finale filmato (`src/finale.ts`, set in `src/sets.ts`). Zio Tano spinge via Leonardo da un furgone lanciato contro di loro e perde la vita, senza sangue in scena; Leonardo resta ferito alla schiena, va in coma e si risveglia senza poter muovere le gambe. Schermo nero «6 anni dopo», «2033»: Leonardo, boss in sedia a rotelle, brinda a Zio Tano nell'attico del suo grattacielo. Dopo la vittoria il Mondo Aperto riprende dal 2027 e non dipende da questa missione.
 
 ## Mondo Aperto, Soldi, Armi e Conquista Mondiale
 - **Mondo Aperto di Leonese:** Esplorazione libera a piedi o in elicottero nelle strade di Leonese, con gruppi di scagnozzi rivali da affrontare per guadagnare soldi.
@@ -35,7 +36,7 @@ Costruisci un gioco 3D WebGL completo, giocabile e pronto per GitHub Pages (`bas
 
 ## Secondo giro: gang, esplorazione, negozi e telefono
 - **Gang, non soldati:** Nova Leone contro Zero9 in città; all'estero una gang per continente. Vestiti, auto elettriche e insegne del 2027, nessuna divisa e nessun linguaggio militare.
-- **Difficoltà:** Facile (predefinita), Normale, Difficile, nel menu principale, in pausa e nelle opzioni del telefono; scelta salvata (`src/rules.ts`). Cambia nemici, precisione, danni, salute, rigenerazione, tempi e danni da caduta.
+- **Difficoltà:** Facile (predefinita), Normale, Difficile, Incubo, nel menu principale, in pausa e nelle opzioni del telefono; scelta salvata (`src/rules.ts`). Cambia nemici, precisione, danni, salute, rigenerazione, tempi e danni da caduta.
 - **Checkpoint:** i progressi della missione si salvano e dal menu si riprende con "Continua".
 - **Esplorazione** (`src/explore.ts`): 20 leoni d'oro, 12 segreti, 5 punti panoramici sui tetti con scale, ricompense; pesca, giro del parco e gatti smarriti come attività pacifiche.
 - **Negozi con interni** (`src/shops.ts`): Arsenale 27, Drop/27, Volt Motors, Fresco 24H, Neon Bar, ByteLab.

@@ -7,7 +7,7 @@ import { Actor, EnemyHeli, Goon, Struct, rayCyl, type GoonKind, type Team } from
 import { Car } from './car';
 import { Civil } from './civil';
 import { paintFor, type CarKind } from './carmodels';
-import { Scene, type SceneSpec } from './scene';
+import { Scene, type Cut, type SceneSpec } from './scene';
 import { LANE, RC } from './roads';
 import { Heli, Player } from './player';
 import { pickupModel, type StructKind } from './models';
@@ -17,7 +17,7 @@ import { save } from './weapons';
 import { MISSIONS, conquest, openWorld, type Script, RIVALS } from './missions';
 import type { Place } from './activities';
 import { CAST, type Who } from './scene';
-import { Human } from './human';
+import { Human, type Motion } from './human';
 import { propModel, type PropKind } from './models';
 import { textTexture } from './textures';
 import type { Country } from './countries';
@@ -57,7 +57,7 @@ export class Game {
   private script: Script | null = null;
   /** Tutti i veicoli, estratti dagli attori a ogni fotogramma. */
   cars: Car[] = [];
-  scene: Scene | null = null;
+  scene: Cut | null = null;
   /** Auto in circolazione e passanti desiderati attorno a Leonardo. */
   traffic = 0;
   crowd = 0;
@@ -66,7 +66,7 @@ export class Game {
   /** Punti di interesse mostrati su radar e mappa. */
   places: Place[] = [];
   private props: THREE.Object3D[] = [];
-  private npcs: Human[] = [];
+  private npcs: { h: Human; m: Motion }[] = [];
   /** Compiti paralleli allo script: girano a ogni fotogramma finché non restituiscono true. */
   private tasks: (() => boolean)[] = [];
   /** Attività in corso nel mondo aperto e richiesta di abbandono dal menu di pausa. */
@@ -421,13 +421,13 @@ export class Game {
     this.props = this.props.filter((p) => p !== m);
   }
   /** Personaggio fermo della storia. */
-  npc(w: Who, x: number, z: number, yaw: number) {
+  npc(w: Who, x: number, z: number, yaw: number, m: Motion = {}) {
     const h = new Human(CAST[w].fit);
     h.root.position.set(x, this.map.ground(x, z), z);
     h.root.rotation.y = yaw;
     this.stage.scene.add(h.root);
     this.props.push(h.root);
-    this.npcs.push(h);
+    this.npcs.push({ h, m });
     return h.root;
   }
   /** Segnala a terra un luogo di attività: anello luminoso e simbolo sospeso. */
@@ -447,6 +447,17 @@ export class Game {
   task(f: () => boolean) { this.tasks.push(f); }
   play(s: SceneSpec) {
     this.scene = new Scene(this, s);
+  }
+  /** Avvia una scena filmata al posto delle solite scenette. */
+  film(c: Cut) {
+    this.scene = c;
+  }
+  /** Sgombera il set di un film: spariscono attori, oggetti e, se serve, tutta la città. Restituisce ciò che ha nascosto. */
+  strike(all: boolean) {
+    const hid = [...(all ? [this.map.group] : []), this.player.root, ...this.actors.map((a) => a.root), ...this.props, ...this.picks.map((p) => p.m), ...(this.heli ? [this.heli.m.root] : [])].filter((o) => o.visible);
+    for (const o of hid) o.visible = false;
+    if (all) this.explore?.show(false);
+    return hid;
   }
   /** Messaggio sul telefono di Leonardo. */
   sms(who: string, text: string) {
@@ -803,12 +814,13 @@ export class Game {
     if (s.type === 'mission') {
       if (!save.d.done.includes(s.n)) save.d.done.push(s.n);
       save.d.resume = null;
-      if (s.n === 4) save.d.open = true;
+      if (s.n >= 4) save.d.open = true;
       save.write();
     } else if (s.type === 'conquest') save.conquer(s.c.id);
     this.mode = 'end';
     this.script = null;
-    sfx.fanfare();
+    // il finale filmato ha già la sua musica
+    if (!this.scene) sfx.fanfare();
     sfx.rotor(0);
     setTimeout(() => {
       if (this.mode !== 'end' || id !== this.epoch) return;
@@ -869,7 +881,7 @@ export class Game {
     this.time += dt;
     if (this.scene) {
       this.scene.update(dt);
-      sfx.music(true);
+      sfx.music(!this.scene.scored);
       if (this.scene.done) {
         this.scene = null;
         this.player.camera(1);
@@ -884,7 +896,7 @@ export class Game {
     if (this.mode === 'play') this.script?.next();
     if (this.scene) return;
     if (this.mode === 'play' && this.tasks.length) this.tasks = this.tasks.filter((f) => !f());
-    for (const h of this.npcs) if (h.root.position.distanceToSquared(pl.pos) < 2500) h.update(dt, 0, 0);
+    for (const { h, m } of this.npcs) if (h.root.position.distanceToSquared(pl.pos) < 2500) h.update(dt, 0, 0, m);
     for (const t of [...this.timers]) if ((t.t -= dt) <= 0) { this.timers.splice(this.timers.indexOf(t), 1); t.f(); }
     if ((this.flowT -= dt) <= 0) {
       this.flowT = 0.35;

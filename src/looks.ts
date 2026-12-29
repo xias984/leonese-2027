@@ -2,7 +2,7 @@ import { OUTFITS, type Outfit } from './human';
 import { save } from './weapons';
 
 export interface Look { id: string; name: string; desc: string; cost: number; fit: Outfit }
-/** Gli altri vestiti cambiano solo gli abiti: testa pelata e volto restano quelli di Leonardo. */
+/** Gli altri vestiti cambiano solo gli abiti: testa rasata, barba corta e volto restano quelli di Leonardo. */
 const L: Outfit = { ...OUTFITS.leonardo, emo: false, coat: true, chain: true };
 /** Guardaroba di Leonardo. */
 export const LOOKS: Look[] = [

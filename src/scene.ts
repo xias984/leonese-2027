@@ -29,13 +29,21 @@ export interface SceneSpec {
   lines: Line[];
 }
 
+/** Scena che ferma il gioco finché non è finita: scenetta con dialoghi oppure film. */
+export interface Cut {
+  done: boolean;
+  /** Il film ha la sua musica: quella del gioco tace. */
+  scored?: boolean;
+  update(dt: number): void;
+  end(): void;
+}
 const shots = new Map<string, string>();
-/** Ritratto: il volto del modello 3D fotografato una volta sola. */
-export function portrait(g: Game, w: Who): string {
-  const key0 = w === 'leo' ? 'leo:' + leoFit().id : w, old = shots.get(key0);
+/** Ritratto: il volto del modello 3D fotografato una volta sola. `fit` serve a chi, in quella scena, è vestito in un altro modo. */
+export function portrait(g: Game, w: Who, fit = fitOf(w)): string {
+  const key0 = fit.id, old = shots.get(key0);
   if (old) return old;
   const N = 176, r = g.stage.renderer;
-  const sc = new THREE.Scene(), h = new Human(fitOf(w)), k = fitOf(w).scale ?? 1;
+  const sc = new THREE.Scene(), h = new Human(fit), k = fit.scale ?? 1;
   h.update(0.5, 0, 0);
   h.root.rotation.y = -0.38;
   const key = new THREE.DirectionalLight(0xffdcb0, 3.4), rim = new THREE.DirectionalLight(0x7fa8d8, 4), amb = new THREE.HemisphereLight(0xb8c4d4, 0x4a3a30, 1.5);
@@ -69,7 +77,7 @@ export function portrait(g: Game, w: Who): string {
 export const whoIs = (name: string) => (Object.keys(CAST) as Who[]).find((k) => CAST[k].name === name);
 
 /** Scenetta: attori fermi sul posto, inquadrature alternate, battute da scorrere con un tocco. */
-export class Scene {
+export class Scene implements Cut {
   done = false;
   private people = new Map<Who, { h: Human; pos: V3; yaw: number }>();
   private i = -1;
